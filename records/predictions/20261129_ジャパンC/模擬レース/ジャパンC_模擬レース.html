@@ -6,7 +6,8 @@ html,body{background:var(--bg);color:var(--fg)}body{font-family:-apple-system,sa
 h1{font-size:21px;margin:4px 0}h2{font-size:18px;margin:22px 0 6px}.mut{color:var(--mut);font-size:13px}
 .box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0;font-size:15px}.key{border:2px solid var(--acc)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:12px;width:100%}th,td{border-bottom:1px solid var(--line);padding:4px 2px;text-align:center;white-space:nowrap}th{font-size:12px;color:var(--mut)}td.n{text-align:left;font-weight:600;white-space:normal;min-width:5.5em}tr.fr{background:var(--accb)}
-.fl{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:0 3px}ul{padding-left:20px;margin:4px 0}li{margin:3px 0}</style></head><body>
+.fl{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:0 3px}ul{padding-left:20px;margin:4px 0}li{margin:3px 0}.past td.l{text-align:left;white-space:normal;font-size:11px}.past th{white-space:normal}.past td{vertical-align:top}
+</style></head><body>
 <h1>ジャパンC データ上の模擬レース</h1>
 <div class=mut>11/29 保存。取得済みのデータ（戦績・出走表・ペース）だけを使い、新しい取得はしていない。主予測と保存済みの予想は変えていない。</div>
 <div class="box key"><b>結論</b><ul>
@@ -29,7 +30,21 @@ h1{font-size:21px;margin:4px 0}h2{font-size:18px;margin:22px 0 6px}.mut{color:va
 <li><b>カランダガン</b>：直近5走だけ（B）にすると 13% に下がる（今年はG1で2着・4着がある）。それ以外は 25〜34%。</li>
 <li><b>オンブズマン</b>：少頭数の走を除く（D）と 2% に下がる。勝ったG1の多くが6〜8頭立てのため。</li>
 <li><b>ミニーホーク</b>：直近5走だけで 5% に下がる。<b>ゴリアット</b>：どの仮定でも 4〜11%。<b>エシカルダイヤモンド</b>：直近5走だけで 0%。</li></ul></div>
-<h2>過去での確認（2025年夏・1回だけ）</h2>
+<h2>過去10年のジャパンC（参考）</h2>
+<div class=box>今年と同じ作り方（sim-jc、6通り×各10,000回・同じ種）を、2016〜2025年のジャパンCに当てはめました。10レースでは良し悪しを判断できないので、<b>判定はしていません（参考）</b>。過去走の公表ペースは取得していないので、ペースの項目は全馬同じ値です。</div>
+<div class=box><b>10年の合計</b><ul>
+<li>上位5頭が1〜3着を含んだ数（30頭中）：模擬 <b>21</b>、当日の人気 <b>27</b></li>
+<li>三連複5頭ボックスの的中：模擬 <b>4/10</b>、当日の人気 <b>8/10</b></li>
+<li>模擬の平均順位1位の馬が勝った年：6/10（当日の1番人気が勝った年も 6/10）</li></ul>
+<span class=mut>10年でも人気のほうが多く含んでいて、2025年夏（462レース）の確認と同じ傾向。</span></div>
+<div class=scroll><table class=past><tr><th>年</th><th>実際の1〜3着<br>（人気・模擬の平均順位・模擬で3着以内）</th><th>模擬<br>上位5</th><th>人気<br>上位5</th><th>模擬の<br>1位</th></tr><tr><td>2016</td><td class=l><div>1着 キタサンブラック（1人気・模擬1位・25%）</div><div>2着 サウンズオブアース（5人気・模擬8位・11%）</div><div>3着 シュヴァルグラン（6人気・模擬7位・13%）</div></td><td>0</td><td>2</td><td class=l>キタサンブラック</td></tr><tr><td>2017</td><td class=l><div>1着 シュヴァルグラン（5人気・模擬6位・16%）</div><div>2着 レイデオロ（2人気・模擬2位・29%）</div><div>3着 キタサンブラック（1人気・模擬1位・46%）</div></td><td>2</td><td>3◎</td><td class=l>キタサンブラック</td></tr><tr><td>2018</td><td class=l><div>1着 アーモンドアイ（1人気・模擬1位・45%）</div><div>2着 キセキ（4人気・模擬6位・18%）</div><div>3着 スワーヴリチャード（2人気・模擬2位・39%）</div></td><td>2</td><td>3◎</td><td class=l>アーモンドアイ</td></tr><tr><td>2019</td><td class=l><div>1着 スワーヴリチャード（3人気・模擬2位・41%）</div><div>2着 カレンブーケドール（5人気・模擬4位・32%）</div><div>3着 ワグネリアン（2人気・模擬3位・30%）</div></td><td>3◎</td><td>3◎</td><td class=l>レイデオロ</td></tr><tr><td>2020</td><td class=l><div>1着 アーモンドアイ（1人気・模擬1位・69%）</div><div>2着 コントレイル（2人気・模擬2位・55%）</div><div>3着 デアリングタクト（3人気・模擬3位・44%）</div></td><td>3◎</td><td>3◎</td><td class=l>アーモンドアイ</td></tr><tr><td>2021</td><td class=l><div>1着 コントレイル（1人気・模擬1位・71%）</div><div>2着 オーソリティ（3人気・模擬2位・38%）</div><div>3着 シャフリヤール（2人気・模擬5位・23%）</div></td><td>3◎</td><td>3◎</td><td class=l>コントレイル</td></tr><tr><td>2022</td><td class=l><div>1着 ヴェラアズール（3人気・模擬4位・19%）</div><div>2着 シャフリヤール（1人気・模擬5位・42%）</div><div>3着 ヴェルトライゼンデ（4人気・模擬2位・27%）</div></td><td>2</td><td>3◎</td><td class=l>デアリングタクト</td></tr><tr><td>2023</td><td class=l><div>1着 イクイノックス（1人気・模擬1位・83%）</div><div>2着 リバティアイランド（2人気・模擬2位・41%）</div><div>3着 スターズオンアース（5人気・模擬3位・29%）</div></td><td>3◎</td><td>3◎</td><td class=l>イクイノックス</td></tr><tr><td>2024</td><td class=l><div>1着 ドウデュース（1人気・模擬7位・32%）</div><div>2着 シンエンペラー（8人気・模擬3位・22%）</div><div>2着 ドゥレッツァ（7人気・模擬12位・3%）</div></td><td>1</td><td>1</td><td class=l>スターズオンアース</td></tr><tr><td>2025</td><td class=l><div>1着 カランダガン（4人気・模擬1位・36%）</div><div>2着 マスカレードボール（1人気・模擬3位・42%）</div><div>3着 ダノンデサイル（3人気・模擬5位・28%）</div></td><td>2</td><td>3◎</td><td class=l>カランダガン</td></tr></table></div>
+<div class=mut>「模擬上位5」「人気上位5」の数字は、上位5頭に入っていた1〜3着の頭数。◎＝三連複5頭ボックスが的中（1〜3着が全部入った）。2024年は2着が同着で、1〜3着は3頭。</div>
+<h2>改良版（sim-jc2）は不合格</h2>
+<div class=box>着差・少頭数の割り引き（実力差）、騎手、ハンデ戦の扱いを足した改良版を、2025年春で選び、2024年秋（272レース）で1回だけ確かめました（事前登録どおり）。<ul>
+<li>選ばれたのは「実力差」と「騎手（重み0.5）」。ハンデ戦の扱いは、JRA のハンデ戦はクラスが読めるので変化がなく、残りませんでした。</li>
+<li>較正の傾き 0.72（95%区間 0.61〜0.85）で1が入らず、割合が実際より極端に出ました。</li>
+<li>上位5頭が含む1〜3着は +0.06頭（区間 -0.01〜+0.13）で、下限が0を下回りました。</li>
+<li>判定は不合格なので、ジャパンCには使っていません（このページの数字はすべて sim-jc）。参考：三連複5頭ボックスは 28%→35% に上がりましたが、人気上位5頭（41%）には届きませんでした。</li></ul></div><h2>過去での確認（2025年夏・1回だけ）</h2>
 <div class=scroll><table><tr><th>模擬で3着以内の割合</th><th>頭数</th><th>模擬の平均</th><th>実際に3着以内</th></tr><tr><td>0〜10%</td><td>1022</td><td>6%</td><td>9%</td></tr><tr><td>10〜20%</td><td>2108</td><td>15%</td><td>13%</td></tr><tr><td>20〜30%</td><td>1294</td><td>24%</td><td>23%</td></tr><tr><td>30〜40%</td><td>797</td><td>35%</td><td>36%</td></tr><tr><td>40〜50%</td><td>435</td><td>45%</td><td>48%</td></tr><tr><td>50%以上</td><td>377</td><td>61%</td><td>62%</td></tr></table></div>
 <div class=mut>462レース・6033頭（JRA 芝・新馬戦以外）。過去走の公表ペースがないため、確認では想定ペースの項目は全馬同じ値。0〜10% の区間は実際のほうが少し高く、10〜20% は少し低い。上位5頭が1〜3着を何頭含むか：模擬 1.92頭、人気 2.20頭。</div>
 <div class=box><b>作り方</b>（計算前に事前登録：docs/accuracy/00 の 2026-11-29 追記）<ul>
