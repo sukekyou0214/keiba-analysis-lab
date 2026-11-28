@@ -1,0 +1,80 @@
+"""sim-jc を過去のジャパンCに当てはめる（docs/accuracy/00 の 2026-11-29 追記「過去10年」どおり。参考、判定なし）。
+
+使い方: python scripts/jc_past.py --backtest DIR [DIR ...] --out DIR
+各 DIR の races/*.json から「ジャパンC」を探し、jc_simulation.py と同じ作り方（6仮定×各10,000回・同じ種）で並べる。
+出す割合は模擬レース上の割合で、当たる確率ではない。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pandas as pd  # noqa: E402
+
+import jc_simulation as js  # noqa: E402
+
+
+def one_race(season, rid):
+    info = season.data.races.loc[rid]
+    field = season.data.bt.field(rid)
+    st = field.loc[field['実出走']].assign(馬ID=lambda x: x['馬ID'].astype(str))
+    raw = season.data.bt.raw
+    raw = raw.loc[raw['馬ID'].astype(str).isin(st['馬ID'])]
+    h = js.histories(raw) if not raw.empty else pd.DataFrame()
+    hist = {k: g for k, g in h.groupby(h['馬ID'].astype(str))} if not h.empty else {}
+    _, total = js.race_sim(hist, st['馬ID'].tolist(), info['開催日'], info['競馬場'], int(float(info['距離'])))
+    return total.merge(st[['馬ID', '馬名', '馬番', '着順', '人気']], on='馬ID').assign(レースID=rid, 開催日=info['開催日'])
+
+
+def main(argv=None):
+    import v2_candidates as vc
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--backtest', nargs='+', required=True)
+    ap.add_argument('--out', required=True)
+    a = ap.parse_args(argv)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    per, summary = [], []
+    for path in a.backtest:
+        ids = [p.stem for p in (Path(path) / 'races').glob('*.json')
+               if json.loads(p.read_text(encoding='utf-8')).get('レース名', '').startswith('ジャパンC')]
+        if not ids:
+            continue
+        season = vc.Season(path)
+        for rid in ids:
+            if rid not in season.data.races.index:
+                summary.append({'レースID': rid, '状態': '戦績がそろわず計算できない'})
+                continue
+            t = one_race(season, rid)
+            per.append(t)
+            top = t.loc[t['着順'].le(3)].sort_values('着順')
+            sim5 = set(t.sort_values(['3着以内', '平均順位'], ascending=[False, True]).head(5)['馬番'])
+            pop5 = set(t.loc[pd.to_numeric(t['人気'], errors='coerce').le(5), '馬番'])
+            topn = set(top['馬番'])
+            row = {'レースID': rid, '開催日': t['開催日'].iloc[0], '頭数': len(t), '状態': '計算した',
+                   '模擬上位5が含む1〜3着': len(topn & sim5), '人気上位5が含む1〜3着': len(topn & pop5),
+                   '模擬上位5のボックス': topn <= sim5, '人気上位5のボックス': topn <= pop5,
+                   '模擬の平均順位1位': t.sort_values('平均順位').iloc[0]['馬名']}
+            sim_rank = t['平均順位'].rank(method='min')
+            row['1〜3着'] = ' ／ '.join(
+                f"{int(x['着順'])}着 {x['馬名']}（{int(x['人気']) if pd.notna(pd.to_numeric(x['人気'], errors='coerce')) else '-'}番人気・模擬{int(sim_rank.loc[i])}位・3着内{x['3着以内']*100:.0f}%）"
+                for i, x in top.iterrows())  # 同着は同じ着順で並べる
+            summary.append(row)
+    if per:
+        pd.concat(per, ignore_index=True).to_csv(out / 'jc_past_per_horse.csv', index=False, encoding='utf-8-sig')
+    s = pd.DataFrame(summary).sort_values('開催日') if summary else pd.DataFrame()
+    s.to_csv(out / 'jc_past_summary.csv', index=False, encoding='utf-8-sig')
+    from keiba_registry import code_version
+    log = {'回数': js.N_SIM, '種': {x: js.SEED + i for i, x in enumerate(js.SCENARIOS)}, 'レース': len(per), 'コード版': code_version(),
+           '注記': '参考。判定なし（表示の可否は 2025年夏の確認のまま）。想定ペースの項目は全馬同じ値。'}
+    (out / 'run_log_past.json').write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(s.to_string(index=False))
+
+
+if __name__ == '__main__':
+    main()
