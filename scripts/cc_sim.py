@@ -115,7 +115,7 @@ def main(argv=None):
     from keiba_registry import code_version
     log = {'dirt-v1 学習レース': n, 'sim-dirt': f'D{BAND}・6仮定×各{js.N_SIM}回・種 {js.SEED}〜{js.SEED + 5}', 'コード版': code_version()}
     if a.mode == 'race':
-        info, race, t, sc, ranks, ent = run_race(a, p, beta)
+        _info, race, t, sc, ranks, _ent = run_race(a, p, beta)
         t.to_csv(out / 'cc_dirt_sim.csv', index=False, encoding='utf-8-sig')
         sc.to_csv(out / 'cc_sim_scenarios.csv', index=False, encoding='utf-8-sig')
         np.save(out / 'cc_sim_ranks.npy', ranks)
