@@ -32,6 +32,8 @@ def render_weekend_batch():
         d1 = c1.date_input('1日目', value=sat, key='weekend_d1_v40')
         use2 = c2.checkbox('2日目も対象', value=True, key='weekend_use2_v40')
         dates = [d1] + ([d1 + timedelta(days=1)] if use2 else [])
+        dirt = st.checkbox('ダートのレースも取得（出走表と戦績だけ。ダートの順位はラボの検証済みダート版で別に計算）',
+                           value=False, key='weekend_dirt_v1')
         work, out, keys = folders(dates)
         running = wb.is_running(work)
         until = POLICY.cooldown_until()
@@ -40,7 +42,7 @@ def render_weekend_batch():
             st.warning(f'取得先の制限のため {format_time(until)} まで開始できません。')
         label = '続きから再開' if status and not running else '一括分析を開始'
         if st.button(label, disabled=running or bool(until), key='weekend_start_v40', type='primary', width='stretch'):
-            started = wb.start_background(keys, work, out)
+            started = wb.start_background(keys, work, out, surfaces=('芝', 'ダート') if dirt else ('芝',))
             st.success('サーバー上で開始しました。「状況を更新」で進み具合を確認できます。' if started else 'すでに実行中です。')
             status = wb.read_status(work)
             running = True
@@ -48,7 +50,7 @@ def render_weekend_batch():
         if status:
             st.write(f"状態：**{'実行中' if running else status.get('状態', '—')}**　段階：{status.get('段階', '—')}　"
                      f"更新：{status.get('更新日時', '—')}")
-            details = {k: status[k] for k in ('対象レース', '対象馬', '照合対象') if k in status}
+            details = {k: status[k] for k in ('対象レース', 'ダートのレース', '対象馬', '照合対象') if k in status}
             if details:
                 st.caption('　'.join(f'{k}：{v}' for k, v in details.items()))
             if status.get('結果'):

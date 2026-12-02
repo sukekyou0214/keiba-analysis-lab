@@ -15,7 +15,7 @@ LIST = ('<ul>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba_debut.html?race_id=202608050505&rf=race_list">5R 2歳新馬 芝1800m 2頭</a></li>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050511">11R 読めないS 15:40 芝2000m 9頭</a></li>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba_debut.html?race_id=202608050506">6R 2歳新馬 芝1600m 12頭</a></li>'
-        '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050509">9R 試験特別 ダ1800m 9頭</a></li>'
+        '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050509">9R 試験特別 ダ1800m 2頭</a></li>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050508">8R 障害S 障3000m 9頭</a></li>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050504">4R 3歳以上障害未勝利 芝2750m 9頭</a></li>'
         '<li class="RaceList_DataItem"><a href="../race/shutuba.html?race_id=202608050502">2R 2歳未勝利 芝1600m 16頭</a></li></ul>')
@@ -35,6 +35,7 @@ def entry_page(name, data2, horses, cancel=()):
 
 MAIN = [(f'202210000{i}', f'試験馬{"アイウエ"[i - 1]}') for i in range(1, 5)]
 DEBUT = [('2024100001', '新馬ア'), ('2024100002', '新馬イ')]
+DIRT = [('2021300001', 'ダート馬ア'), ('2021300002', 'ダート馬イ')]
 
 
 def raw_history(hid, name, finishes):
@@ -71,6 +72,8 @@ class WeekendBatchTests(unittest.TestCase):
         if url.endswith('202608050502'):
             # 確定前は一部の馬だけ公開される（一覧16頭に対して3頭）。
             return entry_page('2歳未勝利', '2歳 未勝利', MAIN[:3])
+        if url.endswith('202608050509'):
+            return entry_page('試験特別', '３勝クラス', DIRT).replace('芝1600m', 'ダ1800m')
         if url.endswith('202608050506'):
             return '<h1 class="RaceName">2歳新馬</h1><p>新馬戦想定はスーパープレミアムコース登録でご覧になれます。</p>'
         raise AssertionError(url)
@@ -89,11 +92,34 @@ class WeekendBatchTests(unittest.TestCase):
             raise ValueError('ラップタイム欄が見つかりません')
         return 'ハイ寄り' if rid.endswith('01') else 'ミドル寄り'
 
-    def run_batch(self, root):
+    def run_batch(self, root, surfaces=('芝',)):
         with patch.object(wb, 'fetch_text', self.fake_text), \
              patch('keiba_core.get_results', self.fake_results), \
              patch('keiba_core.get_netkeiba_pace', self.fake_pace):
-            return wb.run([DATE], Path(root) / 'work', Path(root) / 'out')
+            return wb.run([DATE], Path(root) / 'work', Path(root) / 'out', surfaces=surfaces)
+
+    def test_dirt_option_collects_entries_and_histories_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(self.run_batch(root, surfaces=('芝', 'ダート')), '完了')
+            work, out = Path(root) / 'work', Path(root) / 'out'
+            # ダートの出走表と戦績は集める（障害は集めない）
+            self.assertTrue(any(u.endswith('202608050509') for u in self.requests))
+            self.assertIn('2021300001', self.requests)
+            self.assertFalse(any(u.endswith(r) for u in self.requests for r in ('202608050508', '202608050504')))
+            dirt = json.loads((work / 'dirt_races.json').read_text(encoding='utf-8'))
+            self.assertEqual([d['レースID'] for d in dirt], ['202608050509'])
+            self.assertTrue((work / 'entries' / '202608050509.csv').exists())
+            # 芝の順位・出力は今までと同じ（ダートは入らない）
+            races = pd.read_csv(out / f'{DATE}_全芝レース一覧.csv', dtype={'レースID': str})
+            self.assertNotIn('202608050509', set(races['レースID']))
+            # ダートのペースは取りに行かない
+            self.assertFalse(any(str(u).startswith('2026080509') for u in self.requests if u not in ('202608050509',)))
+
+    def test_course_kind(self):
+        self.assertEqual(wb.course_kind({'コース': '芝', 'レース名': 'A'}), '芝')
+        self.assertIsNone(wb.course_kind({'コース': 'ダート', 'レース名': 'A'}))
+        self.assertEqual(wb.course_kind({'コース': 'ダート', 'レース名': 'A'}, ('芝', 'ダート')), 'ダート')
+        self.assertIsNone(wb.course_kind({'コース': '芝', 'レース名': '障害S'}, ('芝', 'ダート')))
 
     def test_end_to_end_outputs_and_rules(self):
         with tempfile.TemporaryDirectory() as root:

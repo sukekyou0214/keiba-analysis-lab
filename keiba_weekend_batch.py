@@ -372,8 +372,18 @@ def read_status(work):
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
-def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP):
-    """取得（未取得分のみ）→ 集計 → 出力。停止しても途中まで保存し、同じ引数で再開できる。"""
+def course_kind(info, surfaces=('芝',)):
+    """出走表の情報から、このレースを '芝'（順位まで出す）・'ダート'（出走表と戦績だけ集める）・None（対象外）に分ける。
+    障害は常に対象外。ダートの順位は本番では出さず、ラボ側の検証済みのダート版で別に計算する。"""
+    if '障害' in str(info.get('レース名', '')):
+        return None
+    course = {'ダ': 'ダート'}.get(info.get('コース'), info.get('コース'))  # 一覧・出走表の表記は「ダ」
+    return course if course in surfaces and course in ('芝', 'ダート') else None
+
+
+def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP, surfaces=('芝',)):
+    """取得（未取得分のみ）→ 集計 → 出力。停止しても途中まで保存し、同じ引数で再開できる。
+    surfaces に 'ダート' を含めると、ダートのレースの出走表と戦績も集める（順位・出力は芝だけ）。"""
     from keiba_fetch_policy import POLICY
     work, out = Path(work), Path(out)
     work.mkdir(parents=True, exist_ok=True)
@@ -393,7 +403,7 @@ def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP):
                 if path.exists():
                     lists.append(pd.read_csv(path, dtype={'レースID': str}))
             candidates = pd.concat(lists, ignore_index=True) if lists else pd.DataFrame(columns=['レースID', 'コース'])
-            candidates = candidates.loc[candidates['コース'].eq('芝')]
+            candidates = candidates.loc[candidates['コース'].replace({'ダ': 'ダート'}).isin(surfaces)]
             if races:
                 candidates = candidates.loc[candidates['レースID'].isin(races)]
             entry_dir = work / 'entries'
@@ -417,19 +427,24 @@ def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP):
                         raise Stopped(f'{rid}: 出走表の開催日{info["開催日"]}と一覧の{listed}が一致しません')
                     entries.to_csv(entry_dir / f'{rid}.csv', index=False, encoding='utf-8-sig')
                     (entry_dir / f'{rid}.json').write_text(json.dumps(info, ensure_ascii=False, default=str), encoding='utf-8')
-            frames = []
+            frames, dirt_infos, dirt_frames = [], [], []
             for rid in candidates['レースID']:
                 if (entry_dir / f'{rid}.json').exists():
                     info = json.loads((entry_dir / f'{rid}.json').read_text(encoding='utf-8'))
-                    if info.get('コース') != '芝' or '障害' in str(info.get('レース名', '')):
-                        continue  # 一覧と出走表の両方で芝のみ（障害・ダートを除外）
-                    infos.append(info)
-                    frames.append(pd.read_csv(entry_dir / f'{rid}.csv', dtype={'馬ID': str, 'レースID': str}))
+                    kind = course_kind(info, surfaces)  # 一覧と出走表の両方で確かめる（障害は除外）
+                    if kind is None:
+                        continue
+                    target_infos, target_frames = (infos, frames) if kind == '芝' else (dirt_infos, dirt_frames)
+                    target_infos.append(info)
+                    target_frames.append(pd.read_csv(entry_dir / f'{rid}.csv', dtype={'馬ID': str, 'レースID': str}))
             entries_all = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-            race_frame = pd.DataFrame(infos)
-            if not report_only and not entries_all.empty:
-                write_status(work, 段階='戦績', 対象レース=len(infos), 対象馬=int(entries_all['馬ID'].nunique()))
-                fetch_histories(entries_all.loc[entries_all['状態'].eq('出走予定')], cache, race_frame)
+            dirt_entries = pd.concat(dirt_frames, ignore_index=True) if dirt_frames else pd.DataFrame()
+            (work / 'dirt_races.json').write_text(json.dumps(dirt_infos, ensure_ascii=False, default=str), encoding='utf-8')
+            fetch_all = pd.concat([entries_all, dirt_entries], ignore_index=True)
+            race_frame = pd.DataFrame(infos + dirt_infos)
+            if not report_only and not fetch_all.empty:
+                write_status(work, 段階='戦績', 対象レース=len(infos), ダートのレース=len(dirt_infos), 対象馬=int(fetch_all['馬ID'].nunique()))
+                fetch_histories(fetch_all.loc[fetch_all['状態'].eq('出走予定')], cache, race_frame)
             wanted = set()
             for info in infos:
                 ent = entries_all.loc[entries_all['レースID'].eq(info['レースID'])]
@@ -467,12 +482,13 @@ def is_running(work):
     return any(t.name == name and t.is_alive() for t in threading.enumerate())
 
 
-def start_background(dates, work, out, races=None):
+def start_background(dates, work, out, races=None, surfaces=('芝',)):
     """サーバー上で実行（画面を閉じても続行）。同じ作業フォルダの二重実行はしない。"""
     with _START_LOCK:
         if is_running(work):
             return False
-        thread = threading.Thread(target=run, args=(list(dates), work, out, races), daemon=True, name=_thread_name(work))
+        thread = threading.Thread(target=run, args=(list(dates), work, out, races), kwargs={'surfaces': tuple(surfaces)},
+                                  daemon=True, name=_thread_name(work))
         thread.start()
     return True
 
