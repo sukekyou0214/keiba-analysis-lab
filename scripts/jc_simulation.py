@@ -27,17 +27,18 @@ SEED = 20261129
 SCENARIOS = ('0', 'A', 'B', 'C', 'D', 'E')
 NAMES = {'0': '今のまま', 'A': '南米G1をG3扱い', 'B': '直近5走だけ', 'C': '2000〜2800mの走だけ', 'D': '8頭立て以下の走を除く', 'E': 'A＋C＋D'}
 SOUTH_AMERICA = ('チリ', 'ペルー')
+SURFACE, BAND_M = '芝', BAND  # ダート版（sim-dirt）は 'ダ' と距離の範囲を差し替える（既定は sim-jc のまま）
 W = {'着順点': .30, '格': .25, '同場距離帯': .15, '距離帯': .10, '同場': .05, '想定ペース': .15}
 
 
 def runs_of(h, cutoff, distance, scen):
     """1頭の芝の窓（有効な走だけ）。scen で使う走の範囲を変える。"""
-    h = h.loc[h['日付'].lt(pd.Timestamp(cutoff)) & h['コース'].eq('芝')].copy()
+    h = h.loc[h['日付'].lt(pd.Timestamp(cutoff)) & h['コース'].eq(SURFACE)].copy()
     if scen in ('A', 'E'):
         sa = h['競馬場'].isin(SOUTH_AMERICA) & h['レース格'].eq('G1')
         h.loc[sa, 'レース格'] = 'G3'
     if scen in ('C', 'E'):
-        h = h.loc[(h['距離_m'] - distance).abs().le(BAND)]
+        h = h.loc[(h['距離_m'] - distance).abs().le(BAND_M)]
     if scen in ('D', 'E'):
         h = h.loc[h['頭数'].gt(8)]
     h = h.sort_values('日付', ascending=False).head(5 if scen == 'B' else 10)
@@ -52,7 +53,7 @@ def run_values(field_runs, venue, distance):
         if w.empty:
             continue
         top3 = w['着順_数値'].le(3).astype(float) * 100
-        near = (w['距離_m'] - distance).abs().le(BAND)
+        near = (w['距離_m'] - distance).abs().le(BAND_M)
         same = w['競馬場'].eq(venue)
         lv = [run_level(a, b) for a, b in zip(w.get('レース名', pd.Series('', index=w.index)), w.get('レース格', pd.Series('', index=w.index)))]
         rows.append(pd.DataFrame({'馬ID': hid, '着順点': (1 - (w['着順_数値'] - 1) / (w['頭数'] - 1)) * 100,
