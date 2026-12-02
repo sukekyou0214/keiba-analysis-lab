@@ -36,6 +36,12 @@ const URL = 'https://keiba-analysis-lab2026.streamlit.app/';
     if (await input.isChecked()) { await input.focus(); await p.keyboard.press('Space'); await p.waitForTimeout(5000); }
     console.log('2日目', await input.isChecked());
   }
+  if (process.env.WK_DIRT) {  // ダートのレースも取得（出走表と戦績だけ）
+    const c = box.locator('[data-testid="stCheckbox"]', { hasText: 'ダートのレースも取得' }).first();
+    const input = c.locator('input[type="checkbox"]');
+    if (!(await input.isChecked())) { await input.focus(); await p.keyboard.press('Space'); await p.waitForTimeout(3000); }
+    console.log('ダート', await input.isChecked());
+  }
   if (action === 'start') {
     const btn = box.getByRole('button', { name: /一括分析を開始|続きから再開/ });
     const disabled = await btn.isDisabled(); console.log('start disabled', disabled);
