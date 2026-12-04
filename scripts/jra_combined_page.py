@@ -1,9 +1,11 @@
-"""11/28〜30 の JRA 芝を1ファイルに。区分は models/box.json（box-v1）をそのまま使う。順位は保存済みの記録のまま。"""
+"""週末（＋月曜）の JRA 芝を1ファイルに。使い方: python scripts/jra_combined_page.py <repo> <出力.html> <週末出力フォルダ...> [--saved 文] 。区分は models/box.json（box-v1）をそのまま使う。順位は保存済みの記録のまま。"""
 import sys, json, html
 from pathlib import Path
 import pandas as pd
 repo, out = Path(sys.argv[1]), sys.argv[2]
-dirs = sys.argv[3:]
+args = sys.argv[3:]
+saved = args[args.index('--saved') + 1] if '--saved' in args else ''
+dirs = [x for i, x in enumerate(args) if x != '--saved' and (i == 0 or args[i - 1] != '--saved')]
 sys.path.insert(0, str(repo))
 import keiba_box as kb
 spec = json.loads((repo / 'models/box.json').read_text(encoding='utf-8'))
@@ -51,6 +53,8 @@ for day, g in races.groupby('日付'):
                     f"<div class=cols><div><div class=lab>v5（区分の基準）上位5頭</div>{fmt(top5_v5(rid))}</div>"
                     f"<div><div class=lab>主予測（全馬共通M）上位5頭</div>{fmt(top5_common(rid))}</div></div></section>")
 cnt = pd.Series([v[0] for v in tier.values()]).value_counts()
+_ds = sorted(pd.to_datetime(races['日付']).unique())
+heading = '・'.join((f'{d.month}/{d.day}' if i == 0 or d.month != _ds[i - 1].month else f'{d.day}') + f'（{WD[d.weekday()]}）' for i, d in enumerate(map(pd.Timestamp, _ds)))
 page = f"""<!doctype html><html lang=ja><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="claude:viewport-fit-sides" content="cover"><title>週末 JRA 芝 予想</title>
 <style>:root{{--bg:#f6f8fa;--card:#fff;--fg:#17202a;--mut:#5b6875;--line:#dde3e8;--A:#13794a;--Ab:#e3f5ea;--B:#9a6200;--Bb:#fdf1dc;--C:#6b7480;--Cb:#eef0f2}}
 @media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{--bg:#121417;--card:#1b1e22;--fg:#e9edf1;--mut:#9aa6b2;--line:#2c3138;--A:#5fd08a;--Ab:#173323;--B:#f0b44c;--Bb:#3a2c12;--C:#a3acb6;--Cb:#262a30}}}}
@@ -60,8 +64,8 @@ h1{{font-size:20px;margin:4px 0}}h2{{font-size:18px;margin:22px 0 6px;padding-to
 .tag,.chip{{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px}}.chip{{margin:3px 4px 0 0;text-decoration:none}}
 .tA{{color:var(--A);background:var(--Ab)}}.tB{{color:var(--B);background:var(--Bb)}}.tC,.t外{{color:var(--C);background:var(--Cb)}}
 .cols{{display:grid;grid-template-columns:1fr 1fr;gap:10px}}@media (max-width:480px){{.cols{{grid-template-columns:1fr}}}}.lab{{font-size:12px;color:var(--mut)}}ol{{margin:2px 0;padding-left:20px}}li{{margin:1px 0}}.day{{margin:6px 0}}:root[data-theme=dark]{{--bg:#121417;--card:#1b1e22;--fg:#e9edf1;--mut:#9aa6b2;--line:#2c3138;--A:#5fd08a;--Ab:#173323;--B:#f0b44c;--Bb:#3a2c12;--C:#a3acb6;--Cb:#262a30}}</style></head><body>
-<h1>11/28（土）・29（日）・30（月） JRA 芝 予想</h1>
-<div class=mut>レース前に保存した記録（11/27 保存、土曜の馬番は 11/27 夜の再取得で確定）をそのまま並べています。順位は手で直していません。</div>
+<h1>{e(heading)} JRA 芝 予想</h1>
+<div class=mut>レース前に保存した記録（{e(saved)}）をそのまま並べています。順位は手で直していません。</div>
 <div class=box><b>当たりやすさ（信頼度）A・B・C の決め方</b><br>
 各日、出走頭数の少ない順（同じなら v5 の上位5頭の点が6位以下より抜けている順）に並べ、A＝上位3レース、B＝4〜6番目、C＝7番目以下。<br>
 過去の確認（2026年春・1回だけ）：A のレースで v5 上位5頭の三連複ボックスが当たったのは <b>50%</b>（全レースでは 27%、差の95%区間 +12〜+37pt）。<br>
