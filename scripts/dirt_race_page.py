@@ -51,7 +51,7 @@ def facts(h, venue, dist, cutoff):
     course = d.loc[d['開催'].fillna('').str.contains(venue or '—') & d['m'].eq(dist)]
     c = course['着']
     rest = (pd.Timestamp(cutoff) - h['d'].iloc[0]).days if len(h) else None
-    nar = int((~d.head(10)['JRA']).sum())
+    nar = int((~d.head(10)['JRA']).sum())  # 直近10走のダートのうち JRA 以外（地方・海外）
     recent = []
     for _, r in d.head(5).iterrows():
         recent.append(f"{r['d']:%y/%m/%d} {E(str(r['開催']))} {E(str(r['レース名']))} ダ{int(r['m']) if pd.notna(r['m']) else '?'}"
@@ -71,7 +71,7 @@ def page(work, rid, sim_dir, notes, saved):
     t = t.merge(ent[['馬ID', '性齢', '斤量']], on='馬ID', how='left')
     has_num = pd.to_numeric(t['馬番'], errors='coerce').notna().all()
     num = (lambda x: str(int(float(x)))) if has_num else (lambda x: '—')
-    pct = lambda x: '0%' if x == 0 else ('<1%' if x < .005 else f'{x * 100:.0f}%')
+    pct = lambda x: '0%' if x == 0 else ('&lt;1%' if x < .005 else f'{x * 100:.0f}%')
     rows, cards = [], []
     for _, r in t.iterrows():
         h = runs(work, r['馬ID'], date)
@@ -80,7 +80,7 @@ def page(work, rid, sim_dir, notes, saved):
         rows.append(f"<tr class=\"{'top' if r['dirt順位'] <= 5 else ''}\"><td>{int(r['dirt順位'])}</td><td>{num(r['馬番'])}</td><td class=n>{E(r['馬名'])}</td>"
                     f"<td class=pt><span style=\"--w:{r['dirt点']:.0f}%\"></span>{r['dirt点']:.1f}</td><td>{r['平均順位']:.1f}</td>"
                     f"<td>{int(r['順位10%'])}〜{int(r['順位90%'])}</td><td>{pct(r['1着'])}</td><td>{pct(r['3着以内'])}</td><td><span class='tag t{tk}'>{tk}</span></td></tr>")
-        flags = [x for x in ('休み明け' if f['休み明け'] else '', f"地方{f['地方']}走" if f['地方'] else '', '前走は芝' if f['前走芝'] else '') if x]
+        flags = [x for x in ('休み明け' if f['休み明け'] else '', f"地方・海外{f['地方']}走" if f['地方'] else '', '前走は芝' if f['前走芝'] else '') if x]
         note = notes.get(str(r['馬ID']), '')
         cards.append(f"<section><h3><span class=num>{num(r['馬番'])}</span>{E(r['馬名'])} <span class=jk>{E(str(r.get('性齢', '')))}・{E(str(r.get('斤量', '')))}kg・{E(str(r.get('騎手', '')))}</span></h3>"
                      f"<div class=meta>dirt-v1 {int(r['dirt順位'])}位（{r['dirt点']:.1f}点）・模擬 平均{r['平均順位']:.1f}位・3着以内 {pct(r['3着以内'])}　"
