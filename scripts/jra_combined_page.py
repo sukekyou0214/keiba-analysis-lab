@@ -11,6 +11,15 @@ opt = {k: args[args.index(k) + 1] for k in OPTS if k in args}
 saved = opt.get('--saved', '')
 dirs = [x for i, x in enumerate(args) if x not in OPTS and (i == 0 or args[i - 1] not in OPTS)]
 dirt = pd.read_csv(opt['--dirt'], dtype={'レースID': str, '発走': str}) if '--dirt' in opt else pd.DataFrame(columns=['レースID'])
+sys.path.insert(0, str(repo))
+import keiba_box as kb  # noqa: E402
+box_dirt = repo / 'models/box_dirt.json'
+dspec = json.loads(box_dirt.read_text(encoding='utf-8')) if box_dirt.exists() else {}
+dtier = {}
+if len(dirt) and dspec.get('判定') == '採用':  # ダートの区分（box-dirt）は確かめて合格したときだけ
+    _dv = pd.DataFrame([{'日付': d, 'レースID': rid, **kb.race_values(x)} for (d, rid), x in dirt.groupby(['日付', 'レースID'])])
+    dtier = {x['レースID']: ('A' if x['ボックス向き順'] <= 3 else 'B' if x['ボックス向き順'] <= 6 else 'C', int(x['ボックス向き順']))
+             for _, x in kb.order(_dv, dspec['選択']).iterrows()}
 cc = {}
 if '--cc' in opt:
     _rid, _path = opt['--cc'].split('=', 1)
@@ -62,7 +71,10 @@ def dirt_cards(day):
         else:
             right = f"<div><div class=lab>根拠</div><p class=mut>上位5頭のうち直近5走でダートが3走未満：{thin}頭</p></div>"
         cls = '' if pd.isna(i.get('クラス')) else f"・{e(i['クラス'])}"
-        out.append((str(i.get('発走', '') or ''), f"<section id=r{rid} class=dirt><div class=hd><span class='tag tD'>ダート（参考・区分なし）</span></div>"
+        dt_, _o = dtier.get(rid, (None, None))
+        dlab = {'A': 'A 当たりやすい（各日上位3）', 'B': 'B 中（各日4〜6番目）', 'C': 'C 低め（各日7番目以下）'}.get(dt_, '')
+        tagd = f"<span class='tag t{dt_}'>{dlab}</span> <span class='tag tD'>ダート（dirt-v1 参考）</span>" if dt_ else "<span class='tag tD'>ダート（参考・区分なし）</span>"
+        out.append((str(i.get('発走', '') or ''), f"<section id=r{rid} class=dirt><div class=hd>{tagd}</div>"
                     f"<h3>{e(i['競馬場'])}{int(i['R'])}R {e(i['レース名'])} <span class=mut>{e(str(i.get('発走', '') or ''))}・ダ{int(i['距離'])}m{cls}・{len(x)}頭</span></h3>"
                     f"<div class=cols><div><div class=lab>dirt-v1（参考）上位5頭</div>{fmt(top)}</div>{right}</div></section>"))
     return out
@@ -76,9 +88,11 @@ for day in days:
     note = "<div class=mut>この日は対象が3レース以下なので全部 A になります。過去の確認（各日11〜12レースから上位3つを選んだ場合）と同じ意味ではありません。</div>" if few else ''
     dc = dirt_cards(day)
     _dd = dirt[dirt['日付'].eq(day)].drop_duplicates('レースID').assign(_h=lambda x: x['発走'].astype(str)).sort_values('_h') if len(dirt) else dirt
-    dchips = ''.join(f"<a class='chip tD' href='#r{x['レースID']}'>{e(x['競馬場'])}{int(x['R'])}R</a>" for _, x in _dd.iterrows())
+    if dtier:
+        _dd = _dd.assign(_o=_dd['レースID'].map(lambda r: dtier.get(r, ('外', 99))[1])).sort_values('_o')
+    dchips = ''.join(f"<a class='chip t{dtier[x['レースID']][0] if x['レースID'] in dtier else 'D'}' href='#r{x['レースID']}'>{(dtier[x['レースID']][0] + ' ') if x['レースID'] in dtier else ''}{e(x['競馬場'])}{int(x['R'])}R</a>" for _, x in _dd.iterrows())
     summary.append(f"<div class=day><b>{label}</b> 芝 当たりやすい順：<div class=chips>{chips}</div>{note}"
-                   + (f"<div>ダート {len(dc)}レース（区分なし、発走順）：<div class=chips>{dchips}</div></div>" if dc else '') + "</div>")
+                   + (f"<div>ダート {len(dc)}レース（{'当たりやすい順' if dtier else '区分なし、発走順'}）：<div class=chips>{dchips}</div></div>" if dc else '') + "</div>")
     body.append(f"<h2 id=d{dt.day}>{label} 芝{len(g)}・ダート{len(dc)}レース</h2>")
     cards = []
     for _, r in g.sort_values('発走').iterrows():
@@ -93,7 +107,7 @@ for day in days:
 cnt = pd.Series([v[0] for v in tier.values()]).value_counts()
 _ds = sorted(pd.to_datetime(pd.Series(days)).unique())
 heading = '・'.join((f'{d.month}/{d.day}' if i == 0 or d.month != _ds[i - 1].month else f'{d.day}') + f'（{WD[d.weekday()]}）' for i, d in enumerate(map(pd.Timestamp, _ds)))
-dirt_note = ('<div class=box><b>ダート（dirt-v1）は参考</b><br><span class=mut>JRA ダート103レースで検証し、でたらめよりは上だが、近走人気だけとの差ははっきりせず、当日の人気には届かない。当たりやすさの区分（A・B・C）は芝でしか確かめていないので、ダートには付けていない。新馬戦は戦績がないので出していない。</span></div>' if len(dirt) else '')
+dirt_note = ('<div class=box><b>ダート（dirt-v1）は参考</b><br><span class=mut>JRA ダート103レースで検証し、でたらめよりは上だが、近走人気だけとの差ははっきりせず、当日の人気には届かない。' + (f"当たりやすさの区分（A・B・C）は芝と同じ決め方（点は dirt-v1）で、{e(dspec.get('説明確認', ''))}" if dtier else '当たりやすさの区分（A・B・C）は芝でしか確かめていないので、ダートには付けていない。') + '新馬戦は戦績がないので出していない。</span></div>' if len(dirt) else '')
 page = f"""<!doctype html><html lang=ja><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="claude:viewport-fit-sides" content="cover"><title>週末 JRA 予想</title>
 <style>:root{{--bg:#f6f8fa;--card:#fff;--fg:#17202a;--mut:#5b6875;--line:#dde3e8;--A:#13794a;--Ab:#e3f5ea;--B:#9a6200;--Bb:#fdf1dc;--C:#6b7480;--Cb:#eef0f2;--D:#8a5a2b;--Db:#f6efe6}}
 @media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{--bg:#121417;--card:#1b1e22;--fg:#e9edf1;--mut:#9aa6b2;--line:#2c3138;--A:#5fd08a;--Ab:#173323;--B:#f0b44c;--Bb:#3a2c12;--C:#a3acb6;--Cb:#262a30;--D:#d9a066;--Db:#2a231b}}}}
