@@ -1,7 +1,7 @@
 """sim-jc を過去のジャパンCに当てはめる（docs/accuracy/00 の 2026-11-29 追記「過去10年」どおり。参考、判定なし）。
 
-使い方: python scripts/jc_past.py --backtest DIR [DIR ...] --out DIR
-各 DIR の races/*.json から「ジャパンC」を探し、jc_simulation.py と同じ作り方（6仮定×各10,000回・同じ種）で並べる。
+使い方: python scripts/jc_past.py --backtest DIR [DIR ...] --out DIR [--name 有馬記念]
+各 DIR の races/*.json から --name（既定「ジャパンC」。有馬記念・ホープフルS にも使う。00 の 2026-12-08 追記2）で始まるレースを探し、jc_simulation.py と同じ作り方（6仮定×各10,000回・同じ種）で並べる。
 出す割合は模擬レース上の割合で、当たる確率ではない。
 """
 from __future__ import annotations
@@ -36,13 +36,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--backtest', nargs='+', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--name', default='ジャパンC', help='レース名の先頭（例：有馬記念、ホープフルS）')
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     per, summary = [], []
     for path in a.backtest:
         ids = [p.stem for p in (Path(path) / 'races').glob('*.json')
-               if json.loads(p.read_text(encoding='utf-8')).get('レース名', '').startswith('ジャパンC')]
+               if json.loads(p.read_text(encoding='utf-8')).get('レース名', '').startswith(a.name)]
         if not ids:
             continue
         season = vc.Season(path)
@@ -71,7 +72,7 @@ def main(argv=None):
     s.to_csv(out / 'jc_past_summary.csv', index=False, encoding='utf-8-sig')
     from keiba_registry import code_version
     log = {'回数': js.N_SIM, '種': {x: js.SEED + i for i, x in enumerate(js.SCENARIOS)}, 'レース': len(per), 'コード版': code_version(),
-           '注記': '参考。判定なし（表示の可否は 2025年夏の確認のまま）。想定ペースの項目は全馬同じ値。'}
+           'レース名': a.name, '注記': '参考。判定なし（表示の可否は 2025年夏の確認のまま）。想定ペースの項目は全馬同じ値。'}
     (out / 'run_log_past.json').write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding='utf-8')
     print(s.to_string(index=False))
 
