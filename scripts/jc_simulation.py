@@ -4,6 +4,8 @@
 値の大きい順に並べる。点に揺れを足す方法・softmax は使わない。走の値は全馬共通と同じ項目・同じ重み。
 使い方:
   python scripts/jc_simulation.py jc --work DIR --out DIR              # ジャパンC（取得済みのデータだけ）
+  python scripts/jc_simulation.py race --work DIR --race-id ID --date YYYY-MM-DD --venue 中山 --distance 2500 --out DIR
+                                                                      # ほかの芝のレース（有馬記念・ホープフルS。作り方はジャパンCと同じ）
   python scripts/jc_simulation.py check --backtest DIR --out DIR       # 2025年夏で1回だけ較正を確かめる
 出す割合は模擬レース上の割合で、当たる確率ではない。
 """
@@ -120,11 +122,11 @@ def histories(raw):
 
 
 # ---------------- ジャパンC ----------------
-def run_jc(work, out):
+def run_jc(work, out, rid='202605050812', day='2026-11-29', venue='東京', distance=2400):
     from keiba_core import apply_netkeiba_pace, convert_auto, prepare
     from keiba_v22 import history_frame
     work = Path(work)
-    e = pd.read_csv(work / 'entries' / '202605050812.csv', dtype=str)
+    e = pd.read_csv(work / 'entries' / f'{rid}.csv', dtype=str)
     e = e.loc[e['状態'].eq('出走予定')]
     data = prepare(pd.concat([convert_auto(pd.read_csv(work / 'horses' / f'horse_{h}.csv', dtype=str).assign(馬ID=h)) for h in e['馬ID']],
                              ignore_index=True))
@@ -134,7 +136,7 @@ def run_jc(work, out):
     h = history_frame(data)
     hist = {hid: g for hid, g in h.groupby(h['馬ID'].astype(str))}
     horses = e['馬ID'].astype(str).tolist()
-    per, total = race_sim(hist, horses, '2026-11-29', '東京', 2400)
+    per, total = race_sim(hist, horses, day, venue, distance)
     names = e.set_index('馬ID')[['馬番', '馬名']]
     frames = []
     for s in SCENARIOS:
@@ -230,7 +232,11 @@ def run_check(backtest, out, limit=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=('jc', 'check'))
+    ap.add_argument('mode', choices=('jc', 'race', 'check'))
+    ap.add_argument('--race-id', help='race：出馬表の レースID（entries/ID.csv）')
+    ap.add_argument('--date', help='race：開催日 YYYY-MM-DD（この日より前の走だけ使う）')
+    ap.add_argument('--venue', help='race：競馬場（例 中山）')
+    ap.add_argument('--distance', type=int, help='race：距離（m）')
     ap.add_argument('--work')
     ap.add_argument('--backtest')
     ap.add_argument('--out', required=True)
@@ -239,9 +245,9 @@ def main(argv=None):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     from keiba_registry import code_version
-    if a.mode == 'jc':
-        res = run_jc(a.work, out)
-        log = {'段階': 'ジャパンC', '回数': N_SIM, '種': {s: SEED + i for i, s in enumerate(SCENARIOS)}, '仮定': NAMES, 'コード版': code_version()}
+    if a.mode in ('jc', 'race'):
+        res = run_jc(a.work, out) if a.mode == 'jc' else run_jc(a.work, out, a.race_id, a.date, a.venue, a.distance)
+        log = {'段階': 'ジャパンC' if a.mode == 'jc' else f'{a.race_id} {a.date} {a.venue}{a.distance}m', '回数': N_SIM, '種': {s: SEED + i for i, s in enumerate(SCENARIOS)}, '仮定': NAMES, 'コード版': code_version()}
         (out / 'run_log_jc.json').write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding='utf-8')
         print(res.loc[res['仮定'].str.startswith('総合')].sort_values('平均順位')[['馬番', '馬名', '平均順位', '順位10%', '順位90%', '1着', '3着以内', '5着以内']].to_string(index=False))
     else:
