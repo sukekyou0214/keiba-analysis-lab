@@ -3,6 +3,7 @@
 本番の週末一括分析を「ダートのレースも取得」で回すと、作業フォルダに dirt_races.json・entries/<レースID>.csv・horses/ が残る。
 dirt-v1 の係数は、集めた JRA ダート（2026-09-12〜11-23）全体で学習し直したもの（浦和記念と同じ）。
 使い方: python scripts/dirt_weekend.py --backtest <JRAダートの収集ZIPを展開> --work <週末のラボ取得データZIPを展開> --out <出力>
+     または --coef <前回の run_log_dirt.json>（同じ275レースで学習した係数をそのまま使う。収集データが手元にないとき）
 点は勝つ確率ではない。新馬戦（戦績なし）は順位を出さない。
 """
 from __future__ import annotations
@@ -68,18 +69,28 @@ def rank_races(work, p, beta):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('--backtest', required=True)
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument('--backtest')
+    g.add_argument('--coef', help='前回の run_log_dirt.json（係数と学習レース数を読む）')
     ap.add_argument('--work', required=True)
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    p, beta, n = fit_dirt(a.backtest)
+    if a.coef:
+        import numpy as np
+        saved = json.loads(Path(a.coef).read_text(encoding='utf-8'))
+        p = params()
+        if list(saved['係数']) != list(p.features):
+            raise SystemExit(f"係数の項目が今の dirt-v1 と違う：{list(saved['係数'])} / {list(p.features)}")
+        beta, n = np.array([saved['係数'][f] for f in p.features], dtype=float), saved['学習レース']
+    else:
+        p, beta, n = fit_dirt(a.backtest)
     table, skipped = rank_races(a.work, p, beta)
     table.to_csv(out / 'dirt_v1_順位.csv', index=False, encoding='utf-8-sig')
     from keiba_registry import code_version
     log = {'方式': 'dirt-v1（参考：JRAダートで検証済み、近走人気だけとの差ははっきりしない、当日の人気には届かない）',
-           '学習レース': n, '係数': dict(zip(p.features, map(float, beta))), 'レース': int(table['レースID'].nunique()) if len(table) else 0,
+           '学習レース': n, '係数の出どころ': f'保存した係数 {a.coef}' if a.coef else '収集データで学習', '係数': dict(zip(p.features, map(float, beta))), 'レース': int(table['レースID'].nunique()) if len(table) else 0,
            '順位を出さなかったレース': skipped, 'コード版': code_version()}
     (out / 'run_log_dirt.json').write_text(json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     print(json.dumps({k: v for k, v in log.items() if k != '係数'}, ensure_ascii=False, indent=1, default=str))
