@@ -64,7 +64,30 @@ def is_gated(url):
 
 def _empty_host():
     return {'requests': 0, 'success': 0, 'refused': 0, 'consecutive': 0, 'level': 0,
-            'cooldown_until': 0.0, 'last_request': 0.0, 'last_reason': ''}
+            'cooldown_until': 0.0, 'last_request': 0.0, 'last_reason': '', 'last_detail': ''}
+
+
+DETAIL_HEADERS = ('Server', 'Via', 'X-Cache', 'CF-Ray', 'X-Amz-Cf-Id', 'X-Amzn-Waf-Action', 'Retry-After', 'Content-Type')
+
+
+def refusal_detail(response):
+    """拒否の応答が何者から来たかを調べるための記録（応答ヘッダーの一部と本文の先頭）。送り方は変えない。"""
+    import re
+    parts = []
+    headers = getattr(response, 'headers', None)
+    if isinstance(headers, (dict, requests.structures.CaseInsensitiveDict)):
+        for name in DETAIL_HEADERS:
+            value = headers.get(name)
+            if value:
+                parts.append(f'{name}: {str(value)[:80]}')
+    text = getattr(response, 'text', '')
+    if isinstance(text, str) and text:
+        title = re.search(r'<title[^>]*>(.*?)</title>', text, re.I | re.S)
+        body = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', text)).strip()
+        if title:
+            parts.append('title: ' + re.sub(r'\s+', ' ', title.group(1)).strip()[:80])
+        parts.append('本文: ' + body[:160])
+    return ' ／ '.join(parts)[:500]
 
 
 class _Budget:
@@ -156,7 +179,7 @@ class FetchPolicy:
                 rows.append({'取得先': host, '要求数': h['requests'], '成功': h['success'], '拒否・通信エラー': h['refused'],
                              '状態': '停止中' if active else '取得可',
                              '次に取得できる時刻': format_time(h['cooldown_until']) if active else '—',
-                             '直近の拒否理由': h['last_reason'] or '—'})
+                             '直近の拒否理由': h['last_reason'] or '—', '直近の拒否の詳細': h.get('last_detail') or '—'})
         return rows
 
     # ---- request -----------------------------------------------------------
@@ -188,6 +211,7 @@ class FetchPolicy:
                 raise
             status = getattr(response, 'status_code', None)
             if isinstance(status, int) and status in REFUSAL_STATUS:
+                self._host(host)['last_detail'] = refusal_detail(response)
                 self._refused(host, f'HTTP {response.status_code}')
                 raise RefusedResponse(f'{response.status_code} 取得先が応答を拒否しました: {url}', response=response)
             h['success'] += 1
