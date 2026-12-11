@@ -212,3 +212,34 @@ class LoopStopTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RefusalDetailTests(unittest.TestCase):
+    def test_detail_keeps_server_headers_and_body_start(self):
+        import sys
+        module = sys.modules['keiba_fetch_policy']
+        r = requests.Response()
+        r.status_code = 403
+        r.headers.update({'Server': 'CloudFront', 'X-Cache': 'Error from cloudfront', 'Set-Cookie': 'x=1'})
+        r._content = b'<html><head><title>403 ERROR</title></head><body><h1>The request could not be satisfied.</h1></body></html>'
+        r.encoding = 'utf-8'
+        detail = module.refusal_detail(r)
+        self.assertIn('Server: CloudFront', detail)
+        self.assertIn('title: 403 ERROR', detail)
+        self.assertIn('could not be satisfied', detail)
+        self.assertNotIn('Set-Cookie', detail)
+
+    def test_refusal_is_recorded_in_snapshot(self):
+        import sys
+        module = sys.modules['keiba_fetch_policy']
+        r = requests.Response()
+        r.status_code = 403
+        r.headers.update({'Server': 'nginx'})
+        r._content = b'Forbidden'
+        clock = Clock()
+        policy = module.FetchPolicy(clock=clock, sleeper=clock.sleep, transport=lambda url, **k: r)
+        with self.assertRaises(module.RefusedResponse):
+            policy.get(DB)
+        row = policy.snapshot()[0]
+        self.assertIn('Server: nginx', row['直近の拒否の詳細'])
+        self.assertIn('Forbidden', row['直近の拒否の詳細'])
