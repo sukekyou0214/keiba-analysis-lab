@@ -69,3 +69,10 @@ class WeekendUseTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StatusTests(unittest.TestCase):
+    def test_short_status_is_written_out(self):
+        html = page().replace('Past Ranking_2', 'Past').replace('<span class="Num">2</span>', '<span class="Num">除</span>')
+        runs, _ = parse_past_page(html)
+        self.assertEqual(runs.iloc[0]['着 順'], '除外')
