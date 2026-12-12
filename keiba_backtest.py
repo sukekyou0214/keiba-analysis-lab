@@ -130,6 +130,22 @@ def read_status(work):
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 
 
+def past_runs(folder):
+    """保存した馬柱ページ → 馬ID→近走の表（複数レースに出た馬は合わせて重複を除く）。読めないページは飛ばす。"""
+    from keiba_past_page import parse_past_page
+    frames = []
+    for path in sorted(Path(folder).glob('*.html')):
+        try:
+            frames.append(parse_past_page(path.read_text(encoding='utf-8'))[0])
+        except Exception:  # noqa: BLE001
+            continue
+    runs = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if runs.empty:
+        return {}
+    runs = runs.drop_duplicates(['馬ID', '日付', 'レースID'])
+    return {hid: g for hid, g in runs.groupby('馬ID')}
+
+
 def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, pace_loader=None, surface=None, venues=None):
     """収集を進める（未取得分のみ）。止まっても保存済みから再開できる。戻り値は状態の文字列。"""
     from keiba_fetch_policy import POLICY, PolicyStop, format_time
@@ -188,6 +204,19 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                                 ignore_index=True) if infos else pd.DataFrame(columns=['馬ID', '馬名', 'レースID'])
             debut = {x['レースID'] for x in infos if '新馬' in x.get('レース名', '') + x.get('条件欄2', '')}
             horses = runners.drop_duplicates('馬ID')
+            # 馬柱（各レースの出走表の近走、1レース1件）。db.netkeiba.com が海外・クラウドから遮断されたため（2026-12-09〜）
+            write_status(work, 段階='馬柱', 対象レース=len(infos))
+            past_dir = work / 'past'
+            past_dir.mkdir(exist_ok=True)
+            past_url = ('https://nar.netkeiba.com/race/shutuba_past.html?race_id=' if venues
+                        else 'https://race.netkeiba.com/race/shutuba_past.html?race_id=')
+            for i, info in enumerate(infos, 1):
+                rid = info['レースID']
+                if rid in debut or (past_dir / f'{rid}.html').exists():
+                    continue
+                write_status(work, 段階=f'馬柱 {i}/{len(infos)}')
+                (past_dir / f'{rid}.html').write_text(fetch_text(past_url + rid), encoding='utf-8')
+            past = past_runs(past_dir)
             write_status(work, 段階='戦績', 対象馬=len(horses))
             for _, horse in horses.iterrows():
                 hid, name = horse['馬ID'], horse['馬名']
@@ -196,6 +225,13 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                 races_of = set(runners.loc[runners['馬ID'].eq(hid), 'レースID'])
                 if races_of <= debut:
                     cache.record(hid, name, '戦績なし確認', '新馬戦のみ（対象日前の戦績なし）')
+                    continue
+                if hid in past:
+                    past[hid].to_csv(cache.path(hid), index=False, encoding='utf-8-sig')
+                    cache.record(hid, name, '成功', f'馬柱（{len(past[hid])}走）')
+                    continue
+                if POLICY.cooldown_until('db.netkeiba.com'):
+                    cache.record(hid, name, '取得不可', 'db.netkeiba.com 停止中（馬柱にも近走なし）')
                     continue
                 try:
                     raw = history_loader(hid, name)
