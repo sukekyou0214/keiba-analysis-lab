@@ -172,9 +172,46 @@ class HistoryCache:
         return pd.read_csv(path, dtype={'馬ID': str, 'レースID': str}) if path.exists() else pd.DataFrame()
 
 
-def fetch_histories(entries, cache, races):
-    """未取得の馬だけ取得。新馬戦の出走馬は戦績なしとして要求しない。"""
+DB_HOST = 'db.netkeiba.com'
+
+
+def fetch_past_pages(race_ids, folder):
+    """各レースの馬柱ページ（race.netkeiba.com・1レース1件）を保存する。保存済みで新しいものは取り直さない。"""
+    from keiba_past_page import PAST_URL
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for rid in race_ids:
+        path = folder / f'{rid}.html'
+        if fresh(path):
+            continue
+        path.write_text(fetch_text(PAST_URL + rid), encoding='utf-8')
+
+
+def past_histories(folder):
+    """保存した馬柱ページを読む → 馬ID→近走の表、馬柱に載っていた馬ID。読めないページは飛ばす（推測しない）。"""
+    from keiba_past_page import parse_past_page
+    frames, listed = [], set()
+    for path in sorted(Path(folder).glob('*.html')):
+        try:
+            runs, horses = parse_past_page(path.read_text(encoding='utf-8'))
+        except Exception:  # noqa: BLE001 - one unreadable page must not stop the others
+            continue
+        listed |= set(horses)
+        frames.append(runs)
+    runs = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if runs.empty:
+        return {}, listed
+    runs = runs.drop_duplicates(['馬ID', '日付', 'レースID'])
+    return {hid: g for hid, g in runs.groupby('馬ID')}, listed
+
+
+def fetch_histories(entries, cache, races, past=None):
+    """未取得の馬だけ取得。新馬戦の出走馬は戦績なしとして要求しない。
+    past（馬ID→馬柱の近走）がある馬は、db の成績ページを要求せず馬柱の近走（最大5走）を使う。
+    db.netkeiba.com が停止中なら、残りの馬は要求せず「取得不可」として記録する（ゲートを回り込まない）。"""
     from keiba_core import get_results
+    from keiba_fetch_policy import POLICY
+    past = past or {}
     debut = set(races.loc[races['レース名'].astype(str).str.contains('新馬'), 'レースID'])
     horses = entries.drop_duplicates('馬ID')
     for _, horse in horses.iterrows():
@@ -183,6 +220,13 @@ def fetch_histories(entries, cache, races):
             continue
         if horse['レースID'] in debut:
             cache.record(hid, name, '戦績なし確認', '新馬戦の出走馬（要求せず）')
+            continue
+        if hid in past and not past[hid].empty:
+            past[hid].to_csv(cache.path(hid), index=False, encoding='utf-8-sig')
+            cache.record(hid, name, '成功', f'馬柱（近{len(past[hid])}走）')
+            continue
+        if POLICY.cooldown_until(DB_HOST):
+            cache.record(hid, name, '取得不可', 'db.netkeiba.com 停止中（馬柱にも近走なし）')
             continue
         try:
             raw = get_results(hid, name)
@@ -444,7 +488,10 @@ def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP, su
             race_frame = pd.DataFrame(infos + dirt_infos)
             if not report_only and not fetch_all.empty:
                 write_status(work, 段階='戦績', 対象レース=len(infos), ダートのレース=len(dirt_infos), 対象馬=int(fetch_all['馬ID'].nunique()))
-                fetch_histories(fetch_all.loc[fetch_all['状態'].eq('出走予定')], cache, race_frame)
+                write_status(work, 段階='馬柱')
+                fetch_past_pages(list(dict.fromkeys(fetch_all['レースID'].astype(str))), work / 'past')
+                past, _ = past_histories(work / 'past')
+                fetch_histories(fetch_all.loc[fetch_all['状態'].eq('出走予定')], cache, race_frame, past)
             wanted = set()
             for info in infos:
                 ent = entries_all.loc[entries_all['レースID'].eq(info['レースID'])]

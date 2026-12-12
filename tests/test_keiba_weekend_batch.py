@@ -61,6 +61,8 @@ class WeekendBatchTests(unittest.TestCase):
         self.requests.append(url)
         if 'race_list_sub' in url:
             return LIST
+        if 'shutuba_past.html' in url:
+            return '<html><body>馬柱なし（テスト）</body></html>'  # 近走が読めなければ db の成績ページに回る
         if url.endswith('202608050510'):
             return entry_page('試験S', '３勝クラス', MAIN, cancel={'2022100004'})
         if 'shutuba_debut.html' in url and url.endswith('202608050505'):
