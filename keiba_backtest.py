@@ -249,7 +249,7 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                     continue
                 except Exception as exc:  # noqa: BLE001 - recorded; the gate decides whether to stop
                     cache.record(hid, name, '取得不可', str(exc)[:180])
-                    if POLICY.cooldown_until():
+                    if POLICY.cooldown_until('db.netkeiba.com'):
                         raise Stopped(str(exc)) from exc
                     continue
                 raw.to_csv(cache.path(hid), index=False, encoding='utf-8-sig')
@@ -338,7 +338,8 @@ def render_backtest_collector():
             venues = [v for v in re.split(r'[,、\s]+', st.text_input('競馬場（カンマ区切り）', value='浦和', key='backtest_venues_v83')) if v]
         work = ROOT / re.sub(r'[^A-Za-z0-9_-]', '', name or 'default')
         running = is_running(work)
-        until = POLICY.cooldown_until()
+        # 開始を止めるのは、この収集の入口（結果ページ・馬柱）の取得先が停止中のときだけ。戦績（db）とペース（db.sp）は段階ごとに取得先別に確かめる
+        until = POLICY.cooldown_until('nar.netkeiba.com' if kind == '地方' else 'race.netkeiba.com')
         status = read_status(work)
         if until and not running:
             st.warning(f'取得先の制限のため {format_time(until)} まで開始できません。')

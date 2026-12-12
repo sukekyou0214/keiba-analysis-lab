@@ -36,7 +36,7 @@ def render_weekend_batch():
                            value=False, key='weekend_dirt_v1')
         work, out, keys = folders(dates)
         running = wb.is_running(work)
-        until = POLICY.cooldown_until()
+        until = POLICY.cooldown_until('race.netkeiba.com')  # 入口（出走表・馬柱）の取得先。戦績（db）は段階の中で取得先別に確かめる
         status = wb.read_status(work)
         if until and not running:
             st.warning(f'取得先の制限のため {format_time(until)} まで開始できません。')
