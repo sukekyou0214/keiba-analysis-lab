@@ -304,7 +304,7 @@ def fetch_paces(race_ids, pace_path):
             message = str(exc)[:180]
             permanent = isinstance(exc, ValueError) and message in PACE_UNAVAILABLE
             row = {'レースID': rid, 'netkeibaペース': '', '状態': '取得不可' if permanent else '再取得待ち', '理由': message}
-            if POLICY.cooldown_until():
+            if POLICY.cooldown_until('db.sp.netkeiba.com'):
                 table = pd.concat([table.loc[~table['レースID'].eq(rid)], pd.DataFrame([{**row, '取得日時': now_text()}])])
                 table.to_csv(pace_path, index=False, encoding='utf-8-sig')
                 raise Stopped(message) from exc

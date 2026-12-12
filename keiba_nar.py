@@ -226,7 +226,7 @@ def render_nar_single():
         keyword = st.text_input('レース名（一部）。競馬場の全レースは「場:浦和」、取得済みレースの結果は「結果」', value='浦和記念', key='nar_keyword_v78')
         work = ROOT / re.sub(r'\D', '', date)
         running = is_running(work)
-        until = POLICY.cooldown_until()
+        until = POLICY.cooldown_until('nar.netkeiba.com')
         if until and not running:
             st.warning(f'取得先の制限のため {format_time(until)} まで開始できません。')
         if st.button('地方の1レースを取得', disabled=running or bool(until) or not re.fullmatch(r'20\d{6}', date),
