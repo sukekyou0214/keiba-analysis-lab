@@ -14,7 +14,8 @@ from bs4 import BeautifulSoup
 PAST_URL = 'https://race.netkeiba.com/race/shutuba_past.html?race_id='
 COLUMNS = ['日付', '開催', 'レース名', '頭 数', '枠 番', '馬 番', '人 気', '着 順', '騎手', '斤 量', '距離', '馬 場', 'タイム',
            '着差', '通過', '上り', '馬体重', '勝ち馬(2着馬)', 'レースID', '馬名', '馬ID', '格付け根拠', 'レース格', '取得元']
-GOING = {'良': '良', '稍': '稍', '稍重': '稍', '重': '重', '不': '不良', '不良': '不良'}
+GOING = {'良': '良', '稍': '稍', '稍重': '稍', '重': '重', '不': '不', '不良': '不'}  # db の成績表と同じ1文字の表記
+STATUS = {'取': '取消', '除': '除外', '中': '中止', '失': '失格'}
 
 
 def _text(node):
@@ -29,7 +30,8 @@ def _finish(cell, text):
             return hit[1]
     num = cell.select_one('.Num')
     if num is not None and _text(num):
-        return _text(num)
+        shown = _text(num)
+        return STATUS.get(shown, shown)
     hit = re.search(r'(取消|除外|中止|失格|降着)', text)
     return hit[1] if hit else ''
 
