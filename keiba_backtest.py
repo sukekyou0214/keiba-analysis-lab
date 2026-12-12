@@ -131,19 +131,22 @@ def read_status(work):
 
 
 def past_runs(folder):
-    """保存した馬柱ページ → 馬ID→近走の表（複数レースに出た馬は合わせて重複を除く）。読めないページは飛ばす。"""
+    """保存した馬柱ページ → (馬ID→近走の表, 馬柱を読めたレースID)。複数レースに出た馬は合わせて重複を除く。読めないページは飛ばす。"""
     from keiba_past_page import parse_past_page
-    frames = []
+    frames, read = [], set()
     for path in sorted(Path(folder).glob('*.html')):
         try:
-            frames.append(parse_past_page(path.read_text(encoding='utf-8'))[0])
+            runs, horses = parse_past_page(path.read_text(encoding='utf-8'))
         except Exception:  # noqa: BLE001
             continue
+        if horses:
+            read.add(path.stem)
+        frames.append(runs)
     runs = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     if runs.empty:
-        return {}
+        return {}, read
     runs = runs.drop_duplicates(['馬ID', '日付', 'レースID'])
-    return {hid: g for hid, g in runs.groupby('馬ID')}
+    return {hid: g for hid, g in runs.groupby('馬ID')}, read
 
 
 def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, pace_loader=None, surface=None, venues=None):
@@ -216,7 +219,7 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                     continue
                 write_status(work, 段階=f'馬柱 {i}/{len(infos)}')
                 (past_dir / f'{rid}.html').write_text(fetch_text(past_url + rid), encoding='utf-8')
-            past = past_runs(past_dir)
+            past, past_read = past_runs(past_dir)
             write_status(work, 段階='戦績', 対象馬=len(horses))
             for _, horse in horses.iterrows():
                 hid, name = horse['馬ID'], horse['馬名']
@@ -229,6 +232,10 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                 if hid in past:
                     past[hid].to_csv(cache.path(hid), index=False, encoding='utf-8-sig')
                     cache.record(hid, name, '成功', f'馬柱（{len(past[hid])}走）')
+                    continue
+                if races_of - debut and (races_of - debut) <= past_read:
+                    # 馬柱を取ったレースに載っていない（取消・除外など）か、近走がない。db には回らない
+                    cache.record(hid, name, '取得不可', '馬柱に近走なし（取消・除外など）')
                     continue
                 if POLICY.cooldown_until('db.netkeiba.com'):
                     cache.record(hid, name, '取得不可', 'db.netkeiba.com 停止中（馬柱にも近走なし）')
@@ -251,20 +258,24 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
             paces = pd.read_csv(pace_path, dtype=str) if pace_path.exists() else pd.DataFrame(columns=['レースID', '公表ペース', '状態', '理由'])
             done = set(paces['レースID'])
             write_status(work, 段階='対象レースの公表ペース')
+            pace_note = ''
             for info in ([] if venues else infos):  # 公表ペースは JRA だけ
                 rid = info['レースID']
                 if rid in done:
                     continue
                 try:
                     row = {'レースID': rid, '公表ペース': pace_loader(rid), '状態': '成功', '理由': ''}
-                except PolicyStop:
-                    raise
+                except PolicyStop as exc:
+                    # 公表ペース（db.sp.netkeiba.com）が止まっても、集めた結果・戦績は使えるので収集は終える。残りは要求しない
+                    pace_note = f'公表ペースは取得できず（{str(exc)[:80]}）'
+                    break
                 except Exception as exc:  # noqa: BLE001
                     message = str(exc)[:180]
                     row = {'レースID': rid, '公表ペース': '', '理由': message,
                            '状態': '取得不可' if isinstance(exc, ValueError) and message in PACE_UNAVAILABLE else '再取得待ち'}
-                    if POLICY.cooldown_until():
-                        raise Stopped(message) from exc
+                    if POLICY.cooldown_until('db.sp.netkeiba.com'):
+                        pace_note = f'公表ペースは取得できず（{message[:80]}）'
+                        break
                 paces = pd.concat([paces.loc[~paces['レースID'].eq(rid)], pd.DataFrame([row])], ignore_index=True)
                 paces.to_csv(pace_path, index=False, encoding='utf-8-sig')
     except (Stopped, PolicyStop) as exc:
@@ -272,6 +283,9 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
         status = f'停止：{str(exc)[:160]}' + (f'（{format_time(until)} 以降に再開できます）' if until else '') + '。取得済み分は保存済み'
     except Exception as exc:  # noqa: BLE001
         status = f'エラーで停止：{type(exc).__name__}: {str(exc)[:200]}'
+    if status == '完了' and locals().get('pace_note'):
+        write_status(work, 状態='完了', 段階='終了', 結果='完了（' + pace_note + '）', 終了日時=now_text())
+        return status
     write_status(work, 状態='完了' if status == '完了' else '停止', 段階='終了', 結果=status, 終了日時=now_text())
     return status
 

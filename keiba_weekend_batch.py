@@ -188,7 +188,7 @@ def fetch_past_pages(race_ids, folder):
 
 
 def past_histories(folder):
-    """保存した馬柱ページを読む → 馬ID→近走の表、馬柱に載っていた馬ID。読めないページは飛ばす（推測しない）。"""
+    """保存した馬柱ページを読む → 馬ID→近走の表、馬柱を読めたレースID。読めないページは飛ばす（推測しない）。"""
     from keiba_past_page import parse_past_page
     frames, listed = [], set()
     for path in sorted(Path(folder).glob('*.html')):
@@ -196,7 +196,8 @@ def past_histories(folder):
             runs, horses = parse_past_page(path.read_text(encoding='utf-8'))
         except Exception:  # noqa: BLE001 - one unreadable page must not stop the others
             continue
-        listed |= set(horses)
+        if horses:
+            listed.add(path.stem)  # 馬柱を読めたレースID
         frames.append(runs)
     runs = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     if runs.empty:
@@ -205,7 +206,7 @@ def past_histories(folder):
     return {hid: g for hid, g in runs.groupby('馬ID')}, listed
 
 
-def fetch_histories(entries, cache, races, past=None):
+def fetch_histories(entries, cache, races, past=None, past_read=()):
     """未取得の馬だけ取得。新馬戦の出走馬は戦績なしとして要求しない。
     past（馬ID→馬柱の近走）がある馬は、db の成績ページを要求せず馬柱の近走（最大5走）を使う。
     db.netkeiba.com が停止中なら、残りの馬は要求せず「取得不可」として記録する（ゲートを回り込まない）。"""
@@ -224,6 +225,9 @@ def fetch_histories(entries, cache, races, past=None):
         if hid in past and not past[hid].empty:
             past[hid].to_csv(cache.path(hid), index=False, encoding='utf-8-sig')
             cache.record(hid, name, '成功', f'馬柱（近{len(past[hid])}走）')
+            continue
+        if horse['レースID'] in past_read:
+            cache.record(hid, name, '取得不可', '馬柱に近走なし（取消・除外など）')
             continue
         if POLICY.cooldown_until(DB_HOST):
             cache.record(hid, name, '取得不可', 'db.netkeiba.com 停止中（馬柱にも近走なし）')
@@ -490,8 +494,8 @@ def run(dates, work, out, races=None, report_only=False, cap=RUN_REQUEST_CAP, su
                 write_status(work, 段階='戦績', 対象レース=len(infos), ダートのレース=len(dirt_infos), 対象馬=int(fetch_all['馬ID'].nunique()))
                 write_status(work, 段階='馬柱')
                 fetch_past_pages(list(dict.fromkeys(fetch_all['レースID'].astype(str))), work / 'past')
-                past, _ = past_histories(work / 'past')
-                fetch_histories(fetch_all.loc[fetch_all['状態'].eq('出走予定')], cache, race_frame, past)
+                past, past_read = past_histories(work / 'past')
+                fetch_histories(fetch_all.loc[fetch_all['状態'].eq('出走予定')], cache, race_frame, past, past_read)
             wanted = set()
             for info in infos:
                 ent = entries_all.loc[entries_all['レースID'].eq(info['レースID'])]

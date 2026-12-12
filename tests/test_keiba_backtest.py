@@ -170,8 +170,9 @@ class PastPageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             bt.run(['20261011'], Path(root) / 'w', fetch_text=fetch, history_loader=history, pace_loader=lambda rid: 'ミドル寄り')
             self.assertNotIn('2022100001', calls)
-            self.assertIn('2022100002', calls)
+            self.assertNotIn('2022100002', calls)  # 読めた馬柱に載っていない馬（取消など）も db には回らない
             log = pd.read_csv(Path(root) / 'w' / 'horses' / 'horse_log.csv', dtype=str).set_index('馬ID')
             self.assertTrue(log.loc['2022100001', '理由'].startswith('馬柱'))
+            self.assertEqual(log.loc['2022100002', '状態'], '取得不可')
             self.assertTrue(any('shutuba_past.html?race_id=202608040210' in c for c in calls))
             self.assertFalse(any('shutuba_past.html?race_id=202608040205' in c for c in calls))  # 新馬戦は馬柱を取らない
