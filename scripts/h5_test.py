@@ -41,20 +41,51 @@ def day_boot(a, b, column='上位3勝ち馬', n=2000, seed=0):
             '下限': float(np.percentile(samples, 2.5)), '上限': float(np.percentile(samples, 97.5))}
 
 
-def history_depth(season, ids):
-    """各馬が使えた近走の数（そのレースより前）。近5走になっているかの確認用。"""
-    raw = season.data.bt.raw.assign(馬ID=lambda d: d['馬ID'].astype(str), _d=lambda d: pd.to_datetime(d['日付'], errors='coerce'))
-    by = {k: g['_d'] for k, g in raw.groupby('馬ID')}
-    counts = []
+PAGE_RUNS = 5  # 馬柱に載る近走の数
+
+
+def last_runs(frame, horses, day, n=PAGE_RUNS):
+    """horses の、day より前の直近 n 走だけ（＝そのレースの馬柱に載る近走）。日付の列は「日付」。"""
+    f = frame.loc[frame['馬ID'].astype(str).isin(horses)]
+    d = pd.to_datetime(f['日付'], errors='coerce')
+    f = f.assign(_d=d).loc[d.lt(day)].sort_values('_d', ascending=False)
+    return f.groupby(f['馬ID'].astype(str), sort=False).head(n).drop(columns='_d')
+
+
+class PageView:
+    """馬柱を何枚か合わせた戦績から、1レースずつ「そのレースの馬柱の近走」だけを見せる。"""
+
+    def __init__(self, season):
+        self.season = season
+        self.raw = season.data.bt.raw
+        self.history = season.data.bt.history
+
+    def use(self, rid):
+        data = self.season.data
+        day = pd.Timestamp(data.races.loc[rid, '開催日'])
+        horses = set(data.bt.field(rid)['馬ID'].astype(str))
+        data.bt.raw = last_runs(self.raw, horses, day)
+        hist = last_runs(self.history, horses, day)
+        data.by_horse = {k: g for k, g in hist.groupby('馬ID')}
+        return hist
+
+
+def predict_by_page(season, ids, params, beta):
+    """全馬共通・v5 を1レースずつ、そのレースの馬柱の近走だけで計算する。各馬の近走の数も返す。"""
+    import v4_test as v4
+    view = PageView(season)
+    common, v5, depth = [], [], []
     for rid in ids:
-        day = pd.Timestamp(season.data.races.loc[rid, '開催日'])
-        f = season.data.bt.field(rid)
-        for hid in f.loc[f['実出走'], '馬ID'].astype(str):
-            d = by.get(hid)
-            counts.append(int((d < day).sum()) if d is not None else 0)
-    s = pd.Series(counts)
-    return {'馬の数': int(len(s)), '近走の数の平均': float(s.mean()), '最大': int(s.max()) if len(s) else 0,
-            '近走0の馬': int(s.eq(0).sum()), '6走以上ある馬': int(s.ge(6).sum())}
+        hist = view.use(rid)
+        common.append(season.common(rid))
+        v5.append(v4.predict(season, [rid], params, beta))
+        field = season.data.bt.field(rid)
+        counts = hist.groupby(hist['馬ID'].astype(str)).size()
+        depth += [int(counts.get(h, 0)) for h in field.loc[field['実出走'], '馬ID'].astype(str)]
+    s = pd.Series(depth)
+    summary = {'馬の数': int(len(s)), '近走の数の平均': float(s.mean()), '最大': int(s.max()) if len(s) else 0,
+               '近走0の馬': int(s.eq(0).sum())}
+    return pd.concat(common, ignore_index=True), pd.concat(v5, ignore_index=True), summary
 
 
 def box_tiers(season, ids, pred):
@@ -80,7 +111,6 @@ def box_tiers(season, ids, pred):
 
 def main(argv=None):
     import v2_candidates as vc
-    import v4_test as v4
     import v5_test as v5
     ap = argparse.ArgumentParser()
     ap.add_argument('--backtest', required=True)
@@ -93,9 +123,8 @@ def main(argv=None):
     # 取得が壊れたレース（距離が読めない）と新馬戦は除く（結果を見る前に決めた除外。件数は run_log に残す）
     broken = [r for r in season.ids if pd.isna(pd.to_numeric(season.data.races.loc[r, '距離'], errors='coerce'))]
     ids = [r for r in season.ids if r not in broken and not season.data.debut(r)]
-    preds = {'全馬共通': pd.concat([season.common(r) for r in ids]),
-             'v5': v4.predict(season, ids, params, beta),
-             '参考：当日の人気': v5.market(season, ids)}
+    common, pred5, depth = predict_by_page(season, ids, params, beta)
+    preds = {'全馬共通': common, 'v5': pred5, '参考：当日の人気': v5.market(season, ids)}
     per = pd.concat([vc.evaluate(season, ids, p).assign(モデル=m) for m, p in preds.items()], ignore_index=True)
     per.to_csv(out / 'per_race_metrics.csv', index=False, encoding='utf-8-sig')
     summary = per.groupby('モデル').apply(keiba_eval.summarize, include_groups=False).reset_index()
@@ -103,7 +132,7 @@ def main(argv=None):
     by = {m: per.loc[per['モデル'].eq(m) & per['勝ち馬あり']] for m in preds}
     log = {'評価レース（新馬戦以外）': len(ids), '取得が壊れて除いたレース': broken,
            '開催日': sorted(map(str, season.data.races.loc[ids, '開催日'].unique())),
-           '戦績の深さ': history_depth(season, ids),
+           '戦績の深さ（そのレースの馬柱の近走）': depth,
            'v5−全馬共通（判定）': day_boot(by['v5'], by['全馬共通'])}
     log['判定'] = ('近5走の期間も v5 を主予測のままにする' if log['v5−全馬共通（判定）']['下限'] > 0
                  else '近5走の期間は全馬共通を主予測にし、v5 は影の予測にする')
