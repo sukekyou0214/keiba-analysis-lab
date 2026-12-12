@@ -60,6 +60,9 @@ class RunTests(unittest.TestCase):
         self.calls.append(url)
         if 'race_list_sub' in url:
             return LIST
+        if 'shutuba_past.html' in url:
+            self.assertIn('race.netkeiba.com', url)
+            return '<html>馬柱なし（テスト）</html>'  # 近走が読めなければ db の成績ページに回る
         if url.endswith('202608040210'):
             return result_page()
         if url.endswith('202608040205'):
@@ -117,6 +120,9 @@ class NarRunTests(unittest.TestCase):
         if 'race_list_sub' in url:
             self.assertIn('nar.netkeiba.com', url)
             return NAR_LIST
+        if 'shutuba_past.html' in url:
+            self.assertIn('nar.netkeiba.com/race/shutuba_past.html?race_id=202642112509', url)
+            return '<html>馬柱なし（テスト）</html>'
         self.assertIn('nar.netkeiba.com/race/result.html?race_id=202642112509', url)
         return result_page('C2', '8回 浦和 2日目')
 
@@ -134,3 +140,38 @@ class NarRunTests(unittest.TestCase):
             info = json.loads((Path(root) / 'w' / 'races' / '202642112509.json').read_text(encoding='utf-8'))
             self.assertEqual((info['競馬場'], info['地方'], info['開催日']), ('浦和', True, '2026-11-25'))
             self.assertFalse((Path(root) / 'w' / 'races' / '202644112501.json').exists())
+
+
+class PastPageTests(unittest.TestCase):
+    """馬柱ページに近走がある馬は、db の成績ページを要求しない。"""
+
+    def test_uses_past_page_runs(self):
+        from test_keiba_past_page import CELL
+        page = ('<table class="Shutuba_Table"><tr class="HorseList" id="tr_1"><td><a href="https://db.netkeiba.com/horse/2022100001">馬ア</a></td>'
+                + CELL + '</tr></table>')
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            if 'race_list_sub' in url:
+                return LIST
+            if 'shutuba_past.html' in url:
+                return page
+            if url.endswith('202608040210'):
+                return result_page()
+            if url.endswith('202608040205'):
+                return result_page('2歳新馬', '5回 京都 2日目 サラ系２歳 新馬', [('1', '2024100001', '新馬ア', '1:50.0', '', '1', '35.0', '1-1')])
+            raise AssertionError(url)
+
+        def history(hid, name):
+            calls.append(hid)
+            return pd.DataFrame([{'日付': '2026/09/01', '馬名': name, '馬ID': hid}])
+
+        with tempfile.TemporaryDirectory() as root:
+            bt.run(['20261011'], Path(root) / 'w', fetch_text=fetch, history_loader=history, pace_loader=lambda rid: 'ミドル寄り')
+            self.assertNotIn('2022100001', calls)
+            self.assertIn('2022100002', calls)
+            log = pd.read_csv(Path(root) / 'w' / 'horses' / 'horse_log.csv', dtype=str).set_index('馬ID')
+            self.assertTrue(log.loc['2022100001', '理由'].startswith('馬柱'))
+            self.assertTrue(any('shutuba_past.html?race_id=202608040210' in c for c in calls))
+            self.assertFalse(any('shutuba_past.html?race_id=202608040205' in c for c in calls))  # 新馬戦は馬柱を取らない
