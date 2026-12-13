@@ -22,21 +22,30 @@ import pandas as pd  # noqa: E402
 import jc_simulation as js  # noqa: E402
 
 SELECT, CHECK = ('2026-09-12', '2026-10-25'), ('2026-10-31', '2026-11-23')
+NANKAN = ('2025-10-01', '2025-11-30')  # 00 の 2026-12-08 追記2（南関東での較正。各2,000回・D200）
 
 
-def per_horse(backtest, span, band, n_sim):
+def per_horse(backtest, span, band, n_sim, recent=0):
     """期間内の JRA ダート（新馬戦以外）を並べ、馬ごとの模擬の結果と実際の着順の表を返す。"""
     import v2_candidates as vc
     js.SURFACE, js.BAND_M = 'ダ', band
     season = vc.Season(backtest)
-    raw = season.data.bt.raw
-    h_all = js.histories(raw)
-    hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
+    view = None
+    if recent:  # 近5走版：1レースずつ、そのレースの馬柱の近走だけ（00 の 2026-12-13 追記）
+        from h5_test import PageView
+        view = PageView(season)
+    else:
+        h_all = js.histories(season.data.bt.raw)
+        hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
     rows, skipped = [], []
     for rid in season.ids:
         info = season.data.races.loc[rid]
         if season.data.debut(rid) or not (span[0] <= info['開催日'] <= span[1]):
             continue
+        if view:
+            view.use(rid)
+            h_all = js.histories(season.data.bt.raw)
+            hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
         dist = pd.to_numeric(info['距離'], errors='coerce')
         field = season.data.bt.field(rid)
         st = field.loc[field['実出走']].assign(馬ID=lambda x: x['馬ID'].astype(str))
@@ -67,10 +76,11 @@ def race_metrics(tab):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=('select', 'check'))
+    ap.add_argument('mode', choices=('select', 'check', 'nankan'))
     ap.add_argument('--backtest', required=True)
     ap.add_argument('--band', type=int)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--recent', type=int, default=0, help='各馬そのレースより前の直近N走（馬柱）だけ')
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -85,7 +95,8 @@ def main(argv=None):
         best = 'D200' if res['D200']['含む'] >= res['D400']['含む'] else 'D400'
         log = {'段階': '選択（2026-09-12〜10-25、各2,000回）', '候補': res, '選んだ候補': best, 'コード版': code_version()}
     else:
-        tab, skipped = per_horse(a.backtest, CHECK, a.band, js.N_SIM)
+        span, n_sim = (NANKAN, 2000) if a.mode == 'nankan' else (CHECK, js.N_SIM)
+        tab, skipped = per_horse(a.backtest, span, a.band, n_sim, a.recent)
         tab.to_csv(out / 'check_dirt_per_horse.csv', index=False, encoding='utf-8-sig')
         m = race_metrics(tab)
         p = tab['3着以内'].clip(.001, .999).to_numpy()
@@ -101,7 +112,9 @@ def main(argv=None):
         labels = ['0〜10%', '10〜20%', '20〜30%', '30〜40%', '40〜50%', '50%以上']
         tab['区間'] = pd.cut(tab['3着以内'], bins, right=False, labels=labels)
         cal = tab.assign(実=tab['着順'].le(3).astype(float)).groupby('区間', observed=False).agg(頭数=('実', 'size'), 模擬=('3着以内', 'mean'), 実際=('実', 'mean')).reset_index()
-        log = {'段階': '確認（2026-10-31〜11-23・1回だけ、各10,000回）', '距離の範囲': a.band, 'レース': len(m), '馬': len(tab), '除いたレース': skipped,
+        stage = ('南関東での較正（2025-10-01〜11-30・1回だけ、各2,000回）' if a.mode == 'nankan'
+                 else '確認（2026-10-31〜11-23・1回だけ、各10,000回）')
+        log = {'段階': stage, '戦績': f'近{a.recent}走（馬柱）' if a.recent else '取得した戦績すべて', '距離の範囲': a.band, 'レース': len(m), '馬': len(tab), '除いたレース': skipped,
                '較正の切片と傾き': [float(b[0]), float(b[1])], '傾きの95%区間': [lo, hi],
                '判定': '合格（模擬レース上の割合として出す）' if lo <= 1 <= hi else '不合格（出さない）',
                '較正の表': cal.to_dict('records'),
