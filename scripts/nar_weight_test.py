@@ -62,7 +62,7 @@ def load(work):
     return h, races
 
 
-def race_table(h, races, daily, base, shorts):
+def race_table(h, races, daily, base, shorts, recent=0):
     out = []
     for rid, day, info, res in races:
         parsed = res['着順原文'].map(finish_status)
@@ -79,6 +79,8 @@ def race_table(h, races, daily, base, shorts):
         for _, e in st.iterrows():
             hid = str(e['馬ID'])
             prior = h.loc[h['馬ID'].eq(hid) & h['日付'].lt(day)]
+            if recent:  # 近5走版：そのレースより前の直近N走だけ（00 の 2026-12-13 追記）
+                prior = prior.tail(recent)
             jn = nl.match_jockey(str(e.get('騎手', '')), shorts)
             jr = nl.jockey_rate_at(daily, base, jn, day) if jn else np.nan
             f = nl.features_for(prior, venue, distance, day, len(st), pd.to_numeric(e.get('馬番'), errors='coerce'), jr)
@@ -90,6 +92,25 @@ def race_table(h, races, daily, base, shorts):
             continue
         out.append({'レースID': rid, '日付': day, '競馬場': venue, 'レース名': name, '平場': not bool(SPECIAL.search(name)), '馬': f})
     return out
+
+
+def training_rows_recent(h, n):
+    """nar_local.training_rows と同じ作り。各走の特徴量を、その走より前の直近 n 走だけから作る。"""
+    daily, base = nl.jockey_table(h)
+    rate = daily.set_index(['騎手', '日付'])['率']
+    rows = []
+    for hid, g in h.groupby('馬ID'):
+        g = g.reset_index(drop=True)
+        for i in range(1, len(g)):
+            r = g.iloc[i]
+            if r['JRA'] in (True, 'True'):
+                continue
+            jr = rate.get((r['騎手'], r['日付']), base) if pd.notna(r.get('騎手')) else np.nan
+            f = nl.features_for(g.iloc[max(0, i - n):i], r['競馬場'], r['距離'], r['日付'], r['頭数'],
+                                pd.to_numeric(r.get('馬番'), errors='coerce'), jr, r['格'])
+            if f:
+                rows.append({'馬ID': hid, 'レースID': r['レースID'], '日付': r['日付'], '3着内': r['3着内'], **f})
+    return pd.DataFrame(rows)
 
 
 def score_metrics(f, s):
@@ -119,6 +140,7 @@ def main(argv=None):
     ap.add_argument('--work', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--dry', action='store_true')
+    ap.add_argument('--recent', type=int, default=0, help='近5走版：学習・確認とも、各走・各レースより前の直近N走だけで特徴量を作る')
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -126,12 +148,12 @@ def main(argv=None):
     hist = h.loc[h['日付'].lt(CUT)]
     daily, base = nl.jockey_table(hist)
     shorts = set(daily['騎手'].dropna())
-    rows = nl.training_rows(hist)
+    rows = training_rows_recent(hist, a.recent) if a.recent else nl.training_rows(hist)
     w = hist[['馬ID', 'レースID', '馬体重_原文']]
     rows = rows.merge(w, on=['馬ID', 'レースID'], how='left')
     rows['馬体重増減'] = rows['馬体重_原文'].map(weight_change)
-    table = race_table(h, races, daily, base, shorts)
-    shape = {'学習の走': len(rows), '学習の走で馬体重が読めた割合': float(rows['馬体重_原文'].map(readable).mean()) if len(rows) else None,
+    table = race_table(h, races, daily, base, shorts, a.recent)
+    shape = {'戦績': f'近{a.recent}走（馬柱）' if a.recent else '取得した戦績すべて', '学習の走': len(rows), '学習の走で馬体重が読めた割合': float(rows['馬体重_原文'].map(readable).mean()) if len(rows) else None,
              '確認のレース（除外後）': len(table), '確認の開催日': len({t['日付'] for t in table}),
              '確認の馬で馬体重が読めた割合': float(pd.concat([t['馬'] for t in table])['馬体重読めた'].mean()) if table else None,
              '競馬場別レース': pd.Series([t['競馬場'] for t in table]).value_counts().to_dict(), '平場のレース': sum(t['平場'] for t in table)}
