@@ -69,14 +69,23 @@ def run_past(a, p, beta):
     js.SURFACE, js.BAND_M = 'ダ', BAND
     season = vc.Season(a.past)
     ids = [x.stem for x in (Path(a.past) / 'races').glob('*.json')
-           if json.loads(x.read_text(encoding='utf-8')).get('レース名', '').startswith('チャンピオンズC')]
-    h_all = js.histories(season.data.bt.raw)
-    hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
+           if json.loads(x.read_text(encoding='utf-8')).get('レース名', '').startswith(a.name)]
+    view = None
+    if a.recent:  # 近5走版：1レースずつ、そのレースの馬柱の近走だけ
+        from h5_test import PageView
+        view = PageView(season)
+    else:
+        h_all = js.histories(season.data.bt.raw)
+        hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
     rows, per_horse = [], []
     for rid in sorted(ids):
         if rid not in season.data.races.index:
             rows.append({'レースID': rid, '状態': '戦績がそろわず計算できない'})
             continue
+        if view:
+            view.use(rid)
+            h_all = js.histories(season.data.bt.raw)
+            hist_all = {k: g for k, g in h_all.groupby(h_all['馬ID'].astype(str))}
         info = season.data.races.loc[rid]
         field = season.data.bt.field(rid)
         st = field.loc[field['実出走']].assign(馬ID=lambda x: x['馬ID'].astype(str))
@@ -103,7 +112,10 @@ def run_past(a, p, beta):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('mode', choices=('race', 'past'))
-    ap.add_argument('--backtest', required=True)
+    ap.add_argument('--backtest', help='dirt-v1 を学習する JRA ダートの収集（--coef がないとき）')
+    ap.add_argument('--coef', help='保存した run_log_dirt.json の係数をそのまま使う')
+    ap.add_argument('--name', default='チャンピオンズC', help='past：レース名の先頭（例：東京大賞典）')
+    ap.add_argument('--recent', type=int, default=0, help='past：戦績を各馬そのレースより前の直近N走（馬柱）にする')
     ap.add_argument('--work')
     ap.add_argument('--race-id')
     ap.add_argument('--past')
@@ -111,7 +123,17 @@ def main(argv=None):
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    p, beta, n = fit_dirt(a.backtest)
+    if a.coef:
+        from dirt_test import params
+        saved = json.loads(Path(a.coef).read_text(encoding='utf-8'))
+        p = params()
+        if list(saved['係数']) != list(p.features):
+            raise SystemExit(f"係数の項目が今の dirt-v1 と違う：{list(saved['係数'])} / {list(p.features)}")
+        beta, n = np.array([saved['係数'][f] for f in p.features], dtype=float), saved['学習レース']
+    elif a.backtest:
+        p, beta, n = fit_dirt(a.backtest)
+    else:
+        raise SystemExit('--backtest か --coef が必要')
     from keiba_registry import code_version
     log = {'dirt-v1 学習レース': n, 'sim-dirt': f'D{BAND}・6仮定×各{js.N_SIM}回・種 {js.SEED}〜{js.SEED + 5}', 'コード版': code_version()}
     if a.mode == 'race':
@@ -126,7 +148,8 @@ def main(argv=None):
         s.to_csv(out / 'cc_past_summary.csv', index=False, encoding='utf-8-sig')
         if len(ph):
             ph.to_csv(out / 'cc_past_per_horse.csv', index=False, encoding='utf-8-sig')
-        log |= {'過去のレース': int((s.get('状態') == '計算した').sum()) if len(s) else 0, '注記': '参考。判定なし。'}
+        log |= {'過去のレース': int((s.get('状態') == '計算した').sum()) if len(s) else 0, '注記': '参考。判定なし。', 'レース名': a.name,
+                '戦績': f'各馬そのレースより前の直近{a.recent}走（馬柱）' if a.recent else '取得した戦績すべて'}
         print(s.to_string(index=False))
     (out / f'run_log_cc_{a.mode}.json').write_text(json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
 
