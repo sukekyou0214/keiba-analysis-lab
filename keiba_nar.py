@@ -109,9 +109,18 @@ def run_venue(work, date, venue, list_html, fetch_text):
         write_status(work, 段階=f'出走表 {i}/{len(races)}')
     cache = HistoryCache(work / 'horses')
     for i, (rid, info, entries) in enumerate(loaded, 1):
-        write_status(work, 段階=f'戦績 {i}/{len(loaded)}（{rid}）')
+        write_status(work, 段階=f'馬柱・戦績 {i}/{len(loaded)}（{rid}）')
+        past, past_read = nar_past(work, rid, fetch_text)
         fetch_histories(entries.loc[entries['状態'].eq('出走予定')], cache,
-                        pd.DataFrame({'レースID': [rid], 'レース名': [info.get('レース名', '')]}))
+                        pd.DataFrame({'レースID': [rid], 'レース名': [info.get('レース名', '')]}), past, past_read)
+
+
+def nar_past(work, rid, fetch_text):
+    """そのレースの馬柱ページ（nar.netkeiba.com・1件）から各馬の近走を読む。db.netkeiba.com が取れないため（#134 と同じ作り）。"""
+    from keiba_past_page import NAR_PAST_URL
+    from keiba_weekend_batch import fetch_past_pages, past_histories
+    fetch_past_pages([rid], Path(work) / 'past', NAR_PAST_URL, fetch_text)
+    return past_histories(Path(work) / 'past')
 
 
 def run_results(work, fetch_text):
@@ -188,10 +197,11 @@ def run(date, keyword, work, fetch_text=None):
             (work / f'info_{race_id}.json').write_text(json.dumps({**info, '一覧表記': found.iloc[0]['一覧表記'], '開催日':
                                                                   f'{date[:4]}-{date[4:6]}-{date[6:]}'}, ensure_ascii=False,
                                                                  default=str), encoding='utf-8')
-            write_status(work, 段階='戦績', 対象馬=len(entries))
+            write_status(work, 段階='馬柱・戦績', 対象馬=len(entries))
             cache = HistoryCache(work / 'horses')
+            past, past_read = nar_past(work, race_id, fetch_text)
             fetch_histories(entries.loc[entries['状態'].eq('出走予定')],
-                            cache, pd.DataFrame({'レースID': [race_id], 'レース名': [info.get('レース名', '')]}))
+                            cache, pd.DataFrame({'レースID': [race_id], 'レース名': [info.get('レース名', '')]}), past, past_read)
         write_status(work, 状態='完了', 段階='終了', 結果='完了')
     except (Stopped, PolicyStop) as exc:
         write_status(work, 状態='停止', 段階='終了', 結果=f'停止：{str(exc)[:160]}（取得済み分は保存済み）')

@@ -12,6 +12,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 PAST_URL = 'https://race.netkeiba.com/race/shutuba_past.html?race_id='
+NAR_PAST_URL = 'https://nar.netkeiba.com/race/shutuba_past.html?race_id='  # 地方（同じ作り）
 COLUMNS = ['日付', '開催', 'レース名', '頭 数', '枠 番', '馬 番', '人 気', '着 順', '騎手', '斤 量', '距離', '馬 場', 'タイム',
            '着差', '通過', '上り', '馬体重', '勝ち馬(2着馬)', 'レースID', '馬名', '馬ID', '格付け根拠', 'レース格', '取得元']
 GOING = {'良': '良', '稍': '稍', '稍重': '稍', '重': '重', '不': '不', '不良': '不'}  # db の成績表と同じ1文字の表記
