@@ -175,16 +175,17 @@ class HistoryCache:
 DB_HOST = 'db.netkeiba.com'
 
 
-def fetch_past_pages(race_ids, folder):
-    """各レースの馬柱ページ（race.netkeiba.com・1レース1件）を保存する。保存済みで新しいものは取り直さない。"""
+def fetch_past_pages(race_ids, folder, url=None, fetch=None):
+    """各レースの馬柱ページ（race.netkeiba.com・1レース1件。地方は url に nar の馬柱）を保存する。保存済みで新しいものは取り直さない。"""
     from keiba_past_page import PAST_URL
+    url, fetch = url or PAST_URL, fetch or fetch_text
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     for rid in race_ids:
         path = folder / f'{rid}.html'
         if fresh(path):
             continue
-        path.write_text(fetch_text(PAST_URL + rid), encoding='utf-8')
+        path.write_text(fetch(url + rid), encoding='utf-8')
 
 
 def past_histories(folder):

@@ -28,15 +28,28 @@ class NarTests(unittest.TestCase):
         self.assertEqual(list(e['馬番']), [1, 2])
 
     def test_run_saves_raw_entries_and_histories(self):
-        pages = {nar.NAR_LIST_URL + '20261125': LIST, nar.NAR_ENTRY_URL + '202645112511': ENTRY}
-        with tempfile.TemporaryDirectory() as root, \
-             patch('keiba_core.get_results', lambda hid, name: pd.DataFrame({'日付': ['2026/10/01'], '馬ID': [hid]})):
+        """戦績は馬柱ページ（nar・1件）から読む。馬柱に近走がある馬は db を要求しない。"""
+        from test_keiba_past_page import CELL
+        past = ('<table class="Shutuba_Table"><tr class="HorseList" id="tr_1">'
+                '<td><a href="https://db.netkeiba.com/horse/2021101111">馬ア</a></td>' + CELL + '</tr></table>')
+        pages = {nar.NAR_LIST_URL + '20261125': LIST, nar.NAR_ENTRY_URL + '202645112511': ENTRY,
+                 'https://nar.netkeiba.com/race/shutuba_past.html?race_id=202645112511': past}
+        asked = []
+
+        def history(hid, name):
+            asked.append(hid)
+            return pd.DataFrame({'日付': ['2026/10/01'], '馬ID': [hid]})
+        with tempfile.TemporaryDirectory() as root, patch('keiba_core.get_results', history):
             nar.run('20261125', '浦和記念', Path(root), fetch_text=lambda url, encoding=None: pages[url])
             status = json.loads((Path(root) / 'status.json').read_text(encoding='utf-8'))
             self.assertEqual(status['状態'], '完了')
             self.assertTrue((Path(root) / 'entry_202645112511.html').exists())
-            self.assertEqual(len([p for p in (Path(root) / 'horses').glob('horse_*.csv') if p.name != 'horse_log.csv']), 2)
-
+            self.assertTrue((Path(root) / 'past' / '202645112511.html').exists())
+            self.assertNotIn('2021101111', asked)  # 馬柱に近走がある
+            self.assertNotIn('2021102222', asked)  # 読めた馬柱に載っていない（取消など）も db に回らない
+            log = pd.read_csv(Path(root) / 'horses' / 'horse_log.csv', dtype=str).set_index('馬ID')
+            self.assertTrue(log.loc['2021101111', '理由'].startswith('馬柱'))
+            self.assertEqual(log.loc['2021102222', '状態'], '取得不可')
 
 if __name__ == '__main__':
     unittest.main()
