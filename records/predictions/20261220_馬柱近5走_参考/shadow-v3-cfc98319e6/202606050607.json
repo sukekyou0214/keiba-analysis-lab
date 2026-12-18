@@ -1,0 +1,15 @@
+{
+ "種別": "予想",
+ "レースID": "202606050607",
+ "作成日時": "2026-12-18T20:59:54+09:00",
+ "対象日時": "2026-12-20T13:10:00+09:00",
+ "取得元": "https://race.netkeiba.com/race/shutuba.html?race_id=202606050607",
+ "コード版": "770f72306e7c0a8819b599fd29b851a87c1f3aa5",
+ "データ版": "data-v1",
+ "特徴量版": "feat-v1",
+ "モデル版": "shadow-v3-cfc98319e6",
+ "入力ハッシュ": "a8ccccdbc1935556c4a2a074b5466ae0bbea38cff1459e3b8b7055bce341d680",
+ "予想sha256": "70c4ce11a0c2eb3cc81365aae7ccd2636eea32da9586d8dc3491f47d35bbe290",
+ "出走構成": "a8ccccdbc1935556c4a2a074b5466ae0bbea38cff1459e3b8b7055bce341d680",
+ "影の予測": true
+}
