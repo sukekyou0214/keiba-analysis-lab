@@ -48,9 +48,19 @@ def esc(x):
     return html.escape(str(x))
 
 
+def num(x):
+    """馬番（枠順の発表前は空）。空なら「—」。"""
+    v = pd.to_numeric(x, errors='coerce')
+    return '—' if pd.isna(v) else str(int(v))
+
+
+def label(a, b):
+    return esc(b) if num(a) == '—' else f"{num(a)} {esc(b)}"
+
+
 def top_list(r, n=5):
     r = r.dropna(subset=['順位']).sort_values('順位').head(n)
-    return '、'.join(f"{esc(a)} {esc(b)}" for a, b in zip(r['馬番'], r['馬名'])) or '順位なし'
+    return '、'.join(label(a, b) for a, b in zip(r['馬番'], r['馬名'])) or '順位なし'
 
 
 def build(records, rid, title, sim_csv, past_csv=None, note=''):
@@ -61,9 +71,10 @@ def build(records, rid, title, sim_csv, past_csv=None, note=''):
     if '判定' not in common:
         common['判定'] = ''
     base = common[['馬番', '馬名', '順位', '判定']].rename(columns={'順位': '全馬共通'})
-    t = base.merge(v5[['馬番', '順位']].rename(columns={'順位': 'v5'}), on='馬番', how='outer')
+    # 馬名でつなぐ（枠順の発表前は馬番が空のため。馬名は1レースの中で重ならない）
+    t = base.merge(v5[['馬名', '順位']].rename(columns={'順位': 'v5'}), on='馬名', how='outer')
     if len(sim):
-        t = t.merge(sim[['馬番', '平均順位', '3着以内']].rename(columns={'平均順位': '模擬平均順位', '3着以内': '模擬3着内'}), on='馬番', how='left')
+        t = t.merge(sim[['馬名', '平均順位', '3着以内']].rename(columns={'平均順位': '模擬平均順位', '3着以内': '模擬3着内'}), on='馬名', how='left')
     t['_n'] = pd.to_numeric(t['馬番'], errors='coerce')
     t = t.sort_values(['全馬共通', 'v5', '_n'], na_position='last')
     rows = []
@@ -71,12 +82,12 @@ def build(records, rid, title, sim_csv, past_csv=None, note=''):
         f = lambda v: '—' if pd.isna(v) else f'{int(v)}'
         sim_cells = (f"<td>{'—' if pd.isna(x.get('模擬平均順位')) else f'{x['模擬平均順位']:.1f}'}</td>"
                      f"<td>{'—' if pd.isna(x.get('模擬3着内')) else f'{x['模擬3着内'] * 100:.0f}%'}</td>") if len(sim) else ''
-        rows.append(f"<tr><td>{esc(x['馬番'])}</td><td class=n>{esc(x['馬名'])}</td><td>{f(x['全馬共通'])}</td><td>{f(x['v5'])}</td>{sim_cells}<td class=l>{esc(x['判定']) if pd.notna(x['判定']) else ''}</td></tr>")
+        rows.append(f"<tr><td>{num(x['馬番'])}</td><td class=n>{esc(x['馬名'])}</td><td>{f(x['全馬共通'])}</td><td>{f(x['v5'])}</td>{sim_cells}<td class=l>{esc(x['判定']) if pd.notna(x['判定']) else ''}</td></tr>")
     sim_head = '<th>模擬<br>平均順位</th><th>模擬で<br>3着以内</th>' if len(sim) else ''
     sim_top = ''
     if len(sim):
         s = sim.sort_values('平均順位').head(5)
-        sim_top = '<li>模擬レース（参考）の平均順位の上位5頭：' + '、'.join(f"{esc(a)} {esc(b)}" for a, b in zip(s['馬番'], s['馬名'])) + '</li>'
+        sim_top = '<li>模擬レース（参考）の平均順位の上位5頭：' + '、'.join(label(a, b) for a, b in zip(s['馬番'], s['馬名'])) + '</li>'
     past = ''
     if past_csv and Path(past_csv).exists():
         p = pd.read_csv(past_csv)

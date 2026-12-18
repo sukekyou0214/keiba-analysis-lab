@@ -52,6 +52,8 @@ const URL = 'https://keiba-analysis-lab2026.streamlit.app/';
     if (await btn.count()) { await btn.click(); console.log('results started'); await p.waitForTimeout(8000); } else console.log('results button not shown');
   }
   if (action === 'download') {
+    // 出力のボタンは「状況を更新」のあとに出ることがある（12/18、停止のあと）。先に更新してから数える
+    await F().getByRole('button', { name: '状況を更新' }).first().click().catch(() => {}); await p.waitForTimeout(6000);
     const dir = process.argv[3];
     const btns = box.locator('[data-testid="stDownloadButton"] button');
     const n = await btns.count(); console.log('files', n);
