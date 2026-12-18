@@ -80,8 +80,10 @@ def build(records, rid, title, sim_csv, past_csv=None, note=''):
     rows = []
     for _, x in t.iterrows():
         f = lambda v: '—' if pd.isna(v) else f'{int(v)}'
-        sim_cells = (f"<td>{'—' if pd.isna(x.get('模擬平均順位')) else f'{x['模擬平均順位']:.1f}'}</td>"
-                     f"<td>{'—' if pd.isna(x.get('模擬3着内')) else f'{x['模擬3着内'] * 100:.0f}%'}</td>") if len(sim) else ''
+        avg, top3 = x.get('模擬平均順位'), x.get('模擬3着内')
+        avg_text = '—' if pd.isna(avg) else format(avg, '.1f')
+        top3_text = '—' if pd.isna(top3) else format(top3 * 100, '.0f') + '%'
+        sim_cells = f"<td>{avg_text}</td><td>{top3_text}</td>" if len(sim) else ''
         rows.append(f"<tr><td>{num(x['馬番'])}</td><td class=n>{esc(x['馬名'])}</td><td>{f(x['全馬共通'])}</td><td>{f(x['v5'])}</td>{sim_cells}<td class=l>{esc(x['判定']) if pd.notna(x['判定']) else ''}</td></tr>")
     sim_head = '<th>模擬<br>平均順位</th><th>模擬で<br>3着以内</th>' if len(sim) else ''
     sim_top = ''
