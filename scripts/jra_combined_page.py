@@ -29,6 +29,9 @@ import keiba_box as kb
 spec = json.loads((repo / 'models/box.json').read_text(encoding='utf-8'))
 races = pd.concat([pd.read_csv(next(Path(d).glob('*_全芝レース一覧.csv'))) for d in dirs])
 horses = pd.concat([pd.read_csv(next(Path(d).glob('*_全頭展開別順位.csv'))) for d in dirs])
+# 保留のレース（出走表を読めず）は競馬場が空。レースIDの場コード（5〜6桁目）で補う
+PLACE = {'01': '札幌', '02': '函館', '03': '福島', '04': '新潟', '05': '東京', '06': '中山', '07': '中京', '08': '京都', '09': '阪神', '10': '小倉'}
+races['競馬場'] = races['競馬場'].where(races['競馬場'].notna(), races['レースID'].astype(str).str[4:6].map(PLACE))
 v5dir = repo / 'records/predictions/shadow-v5-37e9151ede'
 e = lambda s: html.escape(str(s))
 rows = []
@@ -52,6 +55,9 @@ def top5_v5(rid):
 def fmt(lst):
     return '<ol>' + ''.join(f"<li><b>{n if n else '—'}</b> {e(m)}</li>" for n, m in lst) + '</ol>' if lst else '<p class=mut>順位なし（全頭保留）</p>'
 WD = '月火水木金土日'
+def _txt(v, conv=str):
+    """空（保留のレースなど）は「—」。"""
+    return '—' if pd.isna(v) else conv(v)
 body = []
 summary = []
 def dirt_cards(day):
@@ -99,8 +105,10 @@ for day in days:
         rid = r['レースID']; t, o_ = tier.get(rid, ('外', None))
         tl = {'A': 'A 当たりやすい（各日上位3）', 'B': 'B 中（各日4〜6番目）', 'C': 'C 低め（各日7番目以下）', '外': '対象外（新馬戦など）'}[t]
         warn = ' <span class=mut>馬番未確定あり</span>' if '馬番未確定' in str(r.get('注意点', '')) else ''
+        if str(r.get('注意点', '')).startswith('出走表を読めず保留'):  # 出走表が一部だけ公開などで読めなかったレース（頭数・発走が空）
+            warn = ' <span class=mut>出走表を読めず保留（確定後に取り直し）</span>'
         cards.append((str(r['発走']), f"<section id=r{rid} class=turf><div class=hd><span class='tag t{t}'>{tl}</span></div>"
-                    f"<h3>{e(r['競馬場'])}{int(r['R'])}R {e(r['レース名'])} <span class=mut>{e(r['発走'])}・{e(r['コース'])}・{int(r['頭数'])}頭</span>{warn}</h3>"
+                    f"<h3>{e(_txt(r['競馬場']))}{int(r['R'])}R {e(r['レース名'])} <span class=mut>{e(_txt(r['発走']))}・{e(r['コース'])}・{_txt(r['頭数'], int)}頭</span>{warn}</h3>"
                     f"<div class=cols><div><div class=lab>v5（区分の基準）上位5頭</div>{fmt(top5_v5(rid))}</div>"
                     f"<div><div class=lab>主予測（全馬共通M）上位5頭</div>{fmt(top5_common(rid))}</div></div></section>"))
     body.extend(c for _, c in sorted(cards + dc, key=lambda z: z[0]))
