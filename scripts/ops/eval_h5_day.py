@@ -46,12 +46,34 @@ class Pay:
         return {'三連複', '三連単'} <= k
 
 
+NUMBERS = {}  # (レースID, 馬ID) -> 馬番。--numbers の出走表（レース前に取ったもの）から
+
+
+def load_numbers(folder):
+    """レース前に取った出走表（entries/*.csv）から馬番を読む。保存時に馬番が空だった記録を馬IDで埋めるため。"""
+    out = {}
+    for f in sorted(Path(folder).glob('*.csv')):
+        t = pd.read_csv(f, dtype=str)
+        if {'レースID', '馬ID', '馬番'} <= set(t.columns):
+            for rid, hid, num in t[['レースID', '馬ID', '馬番']].dropna().itertuples(index=False):
+                out[(rid, hid)] = num
+    return out
+
+
+def fill_numbers(r):
+    if NUMBERS and {'レースID', '馬ID', '馬番'} <= set(r.columns):
+        r = r.copy()
+        miss = r['馬番'].isna()
+        r.loc[miss, '馬番'] = [NUMBERS.get((a, b)) for a, b in zip(r.loc[miss, 'レースID'], r.loc[miss, '馬ID'])]
+    return r
+
+
 def best_version(rep, prefix, rid):
     best = None
     for d in sorted(Path(rep).glob(prefix + '*')):
         f = d / f'{rid}.csv'
         if f.exists():
-            r = pd.read_csv(f, dtype=str)
+            r = fill_numbers(pd.read_csv(f, dtype=str))
             n = int(r['馬番'].notna().sum())
             if best is None or n > best[0]:
                 best = (n, r)
@@ -111,7 +133,11 @@ def main(argv=None):
     ap.add_argument('--rep', required=True)
     ap.add_argument('--pay', nargs='+', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--numbers', help='馬番が空の記録を埋める出走表フォルダ（レース前に取った entries/）')
     a = ap.parse_args(argv)
+    NUMBERS.clear()
+    if a.numbers:
+        NUMBERS.update(load_numbers(a.numbers))
     rep, out = Path(a.rep), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     pay = Pay(a.pay)
@@ -134,7 +160,7 @@ def main(argv=None):
     dirt_path = rep / 'dirt_v1_順位.csv'
     dtier = {}
     if dirt_path.exists():
-        dirt = pd.read_csv(dirt_path, dtype=str)
+        dirt = fill_numbers(pd.read_csv(dirt_path, dtype=str))
         spec_path = ROOT / 'models' / 'box_dirt.json'
         if spec_path.exists() and json.loads(spec_path.read_text(encoding='utf-8')).get('判定') == '採用':
             dtier, _ = tiers({rid: g for rid, g in dirt.groupby('レースID')}, spec_path)
