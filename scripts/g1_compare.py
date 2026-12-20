@@ -142,7 +142,7 @@ def rank_txt(v):
 TURF_LEGEND = '共通・v5・sim：ラボの順位（主予測は全馬共通。v5 は影、sim は模擬レース sim-jc の平均順位の順）。'
 
 
-def page(df, meta, title, note='', legend=TURF_LEGEND):
+def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
     top, rest = df.loc[df['比較に載せる']], df.loc[~df['比較に載せる']]
     labels = meta['labels']
     recs = top.to_dict('records')
@@ -165,6 +165,13 @@ def page(df, meta, title, note='', legend=TURF_LEGEND):
     who = '・'.join(labels)
     surf = '芝' if meta['surface'] == '芝' else 'ダート'
     caution = f'<div class="box caution">{esc(note)}</div>' if note else ''
+    past = ''
+    if past_items and Path(past_items).exists():
+        pi = pd.read_csv(past_items)
+        prow = ''.join(f"<tr><td class=n>{esc(r['項目'])}</td><td>{r['1〜3着の馬']:.0f}%</td><td>{r['全出走馬']:.0f}%</td></tr>" for r in pi.to_dict('records'))
+        past = (f'<h2>参考：過去10年の{esc(title)}で</h2><div class="box scroll"><table><tr><th>項目</th><th>1〜3着の馬</th><th>全出走馬</th></tr>{prow}</table>'
+                '<div class=mut>各年のレース前の近5走で数えた割合（docs/accuracy/29）。1年1レースで各30頭しかなく、項目は人気とも重なる。'
+                '順位や点数には使っていない。当たる確率ではない。</div></div>')
     return f"""<!doctype html><html lang=ja><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>{esc(title)} 比較表</title><style>{STYLE}</style></head><body>
 <h1>{esc(title)}　比較表</h1>
@@ -182,6 +189,7 @@ def page(df, meta, title, note='', legend=TURF_LEGEND):
 <li>{meta['distance']}±200m：同じ{surf}で距離±200m の最高着順（戦数）。{esc(meta['venue'])}：同じ競馬場・{surf}の3着内/出走。</li>
 <li>着差中央値：近5走の勝ち馬との差（秒）の中央値。マイナスは勝ったときの2着との差。</li>
 <li>位置取り：最初の通過順÷頭数の平均。0.33以下＝前、0.66超＝後。</li></ul></div>
+{past}
 <div class=box><b>表に載せなかった馬</b>（どの順位でも{TOP}位より下）：{others or 'なし'}</div>
 </body></html>"""
 
@@ -200,13 +208,14 @@ def main(argv=None):
     ap.add_argument('--surface')
     ap.add_argument('--legend', default=TURF_LEGEND)
     ap.add_argument('--note', default='')
+    ap.add_argument('--past-items', help='過去10年の項目の割合（docs/accuracy/29-比較表の過去10年/<レース>_項目.csv）')
     ap.add_argument('--csv')
     a = ap.parse_args(argv)
     ranks = {**turf_ranks(a.records, a.race_id, a.sim), **csv_ranks(a.rank)}
     if not ranks:
         raise SystemExit('順位がない（--records/--sim か --rank が要る）')
     df, meta = build(ranks, a.entries, a.horses, a.info, a.venue, a.surface)
-    Path(a.out).write_text(page(df, meta, a.title, a.note, a.legend), encoding='utf-8')
+    Path(a.out).write_text(page(df, meta, a.title, a.note, a.legend, a.past_items), encoding='utf-8')
     if a.csv:
         df.to_csv(a.csv, index=False, encoding='utf-8-sig')
     cols = ['馬名', *(f'{k}順位' for k in meta['labels']), '比較に載せる', 'G1最高', '距離', 'コース', '着差中央値', '位置取り']
