@@ -37,3 +37,21 @@ class G1CompareTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RanksAndFlagsTest(unittest.TestCase):
+    def test_csv_ranks_and_past_flags(self):
+        import g1_compare_past
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'r.csv'
+            pd.DataFrame({'馬名': ['a', 'b'], 'dirt順位': [2, 1]}).to_csv(p, index=False)
+            ranks = g1_compare.csv_ranks([(p, 'dirt順位', 'dirt-v1')])
+        self.assertEqual(ranks, {'dirt-v1': {'a': 2, 'b': 1}})
+        t = pd.DataFrame({'重賞3着内': ['2/3', '0/1'], 'G1最高': ['1着（1戦）', 'なし'], '距離': ['経験なし', '3着（1戦）'],
+                          'コース': ['1/2', '0/0'], '着差中央値': ['+0.5', '+0.6'], '位置取り': ['前（0.20）', '—']})
+        f = g1_compare_past.flags(t)
+        self.assertEqual(f['重賞3着内あり'].tolist(), [True, False])
+        self.assertEqual(f['G1出走あり'].tolist(), [True, False])
+        self.assertEqual(f['距離経験あり'].tolist(), [False, True])
+        self.assertEqual(f['着差中央値0.5秒以内'].tolist(), [True, False])
+        self.assertEqual(f['位置取り前'].tolist(), [True, False])
