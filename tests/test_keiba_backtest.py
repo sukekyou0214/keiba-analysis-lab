@@ -91,6 +91,24 @@ class RunTests(unittest.TestCase):
             info = json.loads((Path(root) / 'w' / 'races' / '202608040210.json').read_text(encoding='utf-8'))
             self.assertEqual(info['開催日'], '2026-10-11')
 
+    def test_race_ids_fetch_only_result_pages(self):
+        def fetch(url):
+            self.calls.append(url)
+            if url.endswith('202608040210'):
+                return '<title>清水S 結果 | 2026年10月11日 京都10R</title>' + result_page()
+            raise AssertionError(url)  # 一覧・馬柱・戦績・ペースは要求しない
+        with tempfile.TemporaryDirectory() as root:
+            status = bt.run(['レースID指定'], Path(root) / 'w', fetch_text=fetch, history_loader=self.history,
+                            pace_loader=self.pace, race_ids=['202608040210'])
+            self.assertEqual(status, '完了')
+            self.assertEqual(self.calls, ['https://race.netkeiba.com/race/result.html?race_id=202608040210'])
+            info = json.loads((Path(root) / 'w' / 'races' / '202608040210.json').read_text(encoding='utf-8'))
+            self.assertEqual(info['開催日'], '2026-10-11')
+            self.assertEqual(len(pd.read_csv(Path(root) / 'w' / 'races' / '202608040210.csv')), 3)
+            # 再開しても同じレースを取り直さない
+            bt.run(['レースID指定'], Path(root) / 'w', fetch_text=fetch, history_loader=self.history, pace_loader=self.pace)
+            self.assertEqual(len(self.calls), 1)
+
     def test_gate_stop_is_saved_and_reported(self):
         from keiba_fetch_policy import BudgetExhausted
         def history(hid, name):

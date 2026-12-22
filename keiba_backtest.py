@@ -45,6 +45,9 @@ def parse_result_page(html, race_id):
     info = {'レースID': race_id, 'レース名': _text(title), '条件欄1': data1, '条件欄2': data2, 'グレード表示': ' '.join(icons),
             'コース': course[1] if course else '', '距離': int(course[2]) if course else None,
             '馬場': going[1] if going else '', '取得元': RESULT_URL + race_id, '取得日時': now_text(), '形式': FORMAT}
+    day = re.search(r'(\d{4})年(\d{1,2})月(\d{1,2})日', _text(soup.title))
+    if day:  # ページの題名にある開催日（レースID指定のときの照合用）
+        info['ページの開催日'] = f'{day[1]}-{int(day[2]):02d}-{int(day[3]):02d}'
     table = soup.select_one('#All_Result_Table')
     if table is None:
         raise ValueError(f'{race_id}: 結果表が見つかりません')
@@ -149,8 +152,16 @@ def past_runs(folder):
     return {hid: g for hid, g in runs.groupby('馬ID')}, read
 
 
-def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, pace_loader=None, surface=None, venues=None):
-    """収集を進める（未取得分のみ）。止まっても保存済みから再開できる。戻り値は状態の文字列。"""
+class _ResultsOnly(Exception):
+    """レースID指定：結果ページを取り終えたので、後の段階に進まない。"""
+
+
+def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, pace_loader=None, surface=None, venues=None,
+        race_ids=None):
+    """収集を進める（未取得分のみ）。止まっても保存済みから再開できる。戻り値は状態の文字列。
+
+    race_ids を渡すと、そのJRAレースの結果ページだけを取得する（一覧・馬柱・戦績・公表ペースは取らない。照合用）。
+    """
     from keiba_fetch_policy import POLICY, PolicyStop, format_time
     from keiba_weekend_batch import HistoryCache, Stopped, LIST_URL, fetch_text as default_fetch
     fetch_text = fetch_text or default_fetch
@@ -165,8 +176,9 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
     status = '完了'
     surface = read_status(work).get('コース') or surface or '芝'  # 再開時は最初に決めたコースを使う
     venues = read_status(work).get('地方') or venues  # 地方（例：['浦和','大井']）。再開時は最初の指定を使う
+    race_ids = read_status(work).get('レースID指定') or race_ids  # 再開時は最初の指定を使う
     write_status(work, 状態='実行中', 段階='レース一覧', 対象日=list(dates), 開始日時=now_text(), 形式=FORMAT, コース=surface,
-                 地方=venues or None)
+                 地方=venues or None, レースID指定=list(race_ids) if race_ids else None)
     result_url = RESULT_URL
     if venues:
         from keiba_nar import NAR_LIST_URL, NAR_RESULT_URL, venue_races
@@ -180,7 +192,9 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
     try:
         with POLICY.budget(cap):
             targets = []
-            for date in dates:
+            if race_ids:
+                targets.append(pd.DataFrame({'レースID': [str(r) for r in race_ids], '日付': '', '一覧表記': ''}))
+            for date in ([] if race_ids else dates):
                 path = work / f'list_{date}.csv'
                 if not path.exists():
                     race_ids_for(fetch_text(LIST_URL + date), surface).assign(日付=f'{date[:4]}-{date[4:6]}-{date[6:]}').to_csv(
@@ -197,11 +211,13 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                 except ValueError as exc:
                     (work / 'races' / f'{rid}.error').write_text(str(exc)[:300], encoding='utf-8')
                     continue
-                info.update(開催日=row.日付, 一覧表記=row.一覧表記)
+                info.update(開催日=row.日付 or info.get('ページの開催日', ''), 一覧表記=row.一覧表記)
                 if venues:
                     info.update(取得元=result_url + rid, 地方=True, 競馬場=getattr(row, '競馬場', ''), コース='ダ')
                 runners.to_csv(work / 'races' / f'{rid}.csv', index=False, encoding='utf-8-sig')
                 (work / 'races' / f'{rid}.json').write_text(json.dumps(info, ensure_ascii=False, default=str), encoding='utf-8')
+            if race_ids:  # 結果ページだけ。馬柱・戦績・公表ペースは取らない
+                raise _ResultsOnly
             infos = [json.loads(p.read_text(encoding='utf-8')) for p in sorted((work / 'races').glob('*.json'))]
             runners = pd.concat([pd.read_csv(work / 'races' / f"{x['レースID']}.csv", dtype=str) for x in infos],
                                 ignore_index=True) if infos else pd.DataFrame(columns=['馬ID', '馬名', 'レースID'])
@@ -278,6 +294,8 @@ def run(dates, work, cap=RUN_REQUEST_CAP, fetch_text=None, history_loader=None, 
                         break
                 paces = pd.concat([paces.loc[~paces['レースID'].eq(rid)], pd.DataFrame([row])], ignore_index=True)
                 paces.to_csv(pace_path, index=False, encoding='utf-8-sig')
+    except _ResultsOnly:
+        pass
     except (Stopped, PolicyStop) as exc:
         until = POLICY.cooldown_until()
         status = f'停止：{str(exc)[:160]}' + (f'（{format_time(until)} 以降に再開できます）' if until else '') + '。取得済み分は保存済み'
@@ -311,11 +329,12 @@ def is_running(work):
 _LOCK = threading.Lock()
 
 
-def start_background(dates, work, surface='芝', venues=None):
+def start_background(dates, work, surface='芝', venues=None, race_ids=None):
     with _LOCK:
         if is_running(work):
             return False
-        threading.Thread(target=run, args=(list(dates), work), kwargs={'surface': surface, 'venues': venues}, daemon=True,
+        threading.Thread(target=run, args=(list(dates), work), kwargs={'surface': surface, 'venues': venues, 'race_ids': race_ids},
+                         daemon=True,
                          name=_thread_name(work)).start()
     return True
 
@@ -331,9 +350,14 @@ def render_backtest_collector():
         text = st.text_area('対象日（YYYYMMDD、カンマ区切り）', key='backtest_dates_v51', height=80)
         dates = [d for d in re.findall(r'20\d{6}', text)]
         name = st.text_input('作業名（英数字）', value='autumn2026', key='backtest_name_v51')
-        kind = st.radio('コース', ['芝', 'ダート', '地方'], horizontal=True, key='backtest_surface_v77')
-        surface = {'芝': '芝', 'ダート': 'ダ', '地方': 'ダ'}[kind]
-        venues = None
+        kind = st.radio('コース', ['芝', 'ダート', '地方', 'レースID指定'], horizontal=True, key='backtest_surface_v77')
+        surface = {'芝': '芝', 'ダート': 'ダ', '地方': 'ダ', 'レースID指定': '芝'}[kind]
+        venues = race_ids = None
+        if kind == 'レースID指定':
+            st.caption('JRAのレースIDを指定すると、その結果ページだけを取得します（一覧・馬柱・戦績・公表ペースは取りません。照合用）。')
+            race_ids = list(dict.fromkeys(re.findall(r'(?<!\d)\d{12}(?!\d)', st.text_area('レースID（12桁、カンマ・改行区切り）',
+                                                                                         key='backtest_race_ids_v1', height=80))))
+            dates = dates or ['レースID指定']
         if kind == '地方':
             venues = [v for v in re.split(r'[,、\s]+', st.text_input('競馬場（カンマ区切り）', value='浦和', key='backtest_venues_v83')) if v]
         work = ROOT / re.sub(r'[^A-Za-z0-9_-]', '', name or 'default')
@@ -343,9 +367,10 @@ def render_backtest_collector():
         status = read_status(work)
         if until and not running:
             st.warning(f'取得先の制限のため {format_time(until)} まで開始できません。')
-        if st.button('収集を開始／続きから再開', disabled=running or bool(until) or not dates, key='backtest_start_v51',
+        if st.button('収集を開始／続きから再開', disabled=running or bool(until) or not dates or (kind == 'レースID指定' and not race_ids),
+                     key='backtest_start_v51',
                      width='stretch'):
-            st.success('開始しました。' if start_background(dates, work, surface, venues) else 'すでに実行中です。')
+            st.success('開始しました。' if start_background(dates, work, surface, venues, race_ids) else 'すでに実行中です。')
             running = True
         st.button('状況を更新', key='backtest_refresh_v51')
         if status:
