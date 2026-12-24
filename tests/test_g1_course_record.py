@@ -32,3 +32,12 @@ class CourseRecordTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CheckTotalTest(unittest.TestCase):
+    def test_total_matches_jra_and_skips_scratches(self):
+        runs = pd.DataFrame({'着順': ['1', '3', '除外', '中止', '12'], '競馬場': ['中山'] * 5, '距離表記': ['芝2500'] * 5, '日付': ['2026/01/01'] * 5})
+        self.assertEqual(cr.line(runs), '1-0-1-2')
+        self.assertTrue(cr.check_total(runs, [1, 0, 1, 2, 4]))
+        self.assertFalse(cr.check_total(runs, [1, 0, 1, 2, 5]))
+        self.assertFalse(cr.check_total(runs, None))
