@@ -1,4 +1,8 @@
-"""出走予定馬の 中山・距離別の成績（1着-2着-3着-着外）。取得済みの馬柱をつなげた範囲だけで数える。
+"""出走予定馬の 中山・距離別の成績（1着-2着-3着-着外）。
+
+主な出典は JRA 公式の競走馬情報ページ（全戦績。海外・地方の出走も載る）。--jra に保存した HTML を渡す。
+JRA にページがない馬（外国馬など）だけ、取得済みの馬柱をつなげた範囲で数え、その旨を表に出す。
+以下は馬柱の扱い：
 
 netkeiba の馬ページ（全戦績）が取れないため、これまでに共通ゲートで取った馬柱（各回の近5走）を
 レースID（海外は日付＋レース名）で重複なくつなげる。全戦績ではないので、拾えた走数と期間を必ず並べる。
@@ -51,6 +55,34 @@ def collect(horse_ids, dirs):
     return out
 
 
+def parse_jra(path):
+    """JRA 競走馬情報ページ（Shift_JIS）から 馬名・全戦績・通算（1着,2着,3着,4着以下,出走回数）を読む。"""
+    from bs4 import BeautifulSoup
+    raw = Path(path).read_bytes()
+    s = BeautifulSoup(raw.decode('shift_jis', 'ignore'), 'html.parser')
+    tabs = [t for t in s.select('table') if t.select('tr')]
+    head = lambda t: t.select('tr')[0].get_text(' ', strip=True)  # noqa: E731
+    car = [t for t in tabs if head(t).startswith('年月日')]
+    if not car:
+        return None
+    rows = [[c.get_text(' ', strip=True) for c in r.select('th,td')] for r in car[0].select('tr')]
+    df = pd.DataFrame(rows[1:], columns=rows[0])
+    tot = [t for t in tabs if head(t).startswith('1着 2着')]
+    total = [int(c.get_text(strip=True) or 0) for c in tot[0].select('tr')[1].select('td,th')[:5]] if tot else None
+    name = s.select_one('span.inner > span.txt')
+    date = pd.to_datetime(df['年月日'], format='%Y年%m月%d日', errors='coerce').dt.strftime('%Y/%m/%d')
+    runs = pd.DataFrame({'日付': date, '競馬場': df['場'], 'レース名': df['レース名'], '距離表記': df['距離'], '着順': df['着順'], 'レースID': pd.NA})
+    import re
+    m = re.match(r'(?:競走馬情報)?([^A-Za-z（(]+)', name.get_text(strip=True)) if name else None
+    return {'馬名': m.group(1).strip() if m else None, 'runs': runs, 'total': total}
+
+
+def check_total(runs, total):
+    """全戦績の行から数えた 1-2-3-着外 と出走回数が JRA の通算と合うか。"""
+    a, b, c, o = map(int, line(runs).split('-'))
+    return total is not None and [a, b, c, o, a + b + c + o] == list(total)
+
+
 def line(r):
     """1着-2着-3着-着外。取消・除外（着順が数字でない走）は数えない。中止は着外に入れる。"""
     f = pd.to_numeric(r['着順'], errors='coerce')
@@ -67,7 +99,7 @@ def table(runs):
     nak = runs['競馬場'].eq('中山')
     first = runs['日付'].dropna()
     return {
-        '拾えた走': len(runs), '期間': f"{first.iloc[-1]}〜{first.iloc[0]}" if len(first) else '—',
+        '拾えた走': len(runs), '通算': line(runs), '期間': f"{first.iloc[-1]}〜{first.iloc[0]}" if len(first) else '—',
         '中山・芝': line(runs.loc[nak & turf]), '中山・ダート': line(runs.loc[nak & d.str.startswith('ダ')]),
         '芝2000〜2200m 全場': line(runs.loc[turf & dist.between(2000, 2200)]),
         '芝2000〜2200m 中山以外': line(runs.loc[turf & dist.between(2000, 2200) & ~nak]),
@@ -82,6 +114,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--entries', required=True)
     ap.add_argument('--horses', nargs='+', required=True)
+    ap.add_argument('--jra', nargs='*', default=[], help='JRA 競走馬情報ページの HTML（全戦績）')
     ap.add_argument('--title', default='有馬記念')
     ap.add_argument('--note', default='')
     ap.add_argument('--out', required=True)
@@ -91,7 +124,19 @@ def main(argv=None):
     if '状態' in ent:
         ent = ent.loc[ent['状態'].eq('出走予定')]
     runs = collect(ent['馬ID'], a.horses)
-    rows = [{'馬番': e.get('馬番'), '馬名': e['馬名'], **table(runs[e['馬ID']])} for e in ent.to_dict('records')]
+    jra = {}
+    for f in a.jra:
+        j = parse_jra(f)
+        if j and j['馬名']:
+            jra[j['馬名']] = j
+    rows = []
+    for e in ent.to_dict('records'):
+        j = jra.get(e['馬名'])
+        if j:
+            src = 'JRA全戦績' + ('' if check_total(j['runs'], j['total']) else '（通算と不一致）')
+            rows.append({'馬番': e.get('馬番'), '馬名': e['馬名'], '出典': src, **table(j['runs'])})
+        else:
+            rows.append({'馬番': e.get('馬番'), '馬名': e['馬名'], '出典': '馬柱のみ（全戦績なし）', **table(runs[e['馬ID']])})
     df = pd.DataFrame(rows)
     num = pd.to_numeric(df['馬番'], errors='coerce')
     df = df.assign(_n=num).sort_values('_n', na_position='last').drop(columns='_n')
@@ -101,8 +146,9 @@ def main(argv=None):
 
     def name(r):
         n = pd.to_numeric(r['馬番'], errors='coerce')
-        span = str(r['期間']).split('〜')[0][:7]
-        return ('' if pd.isna(n) else f'{int(n)} ') + esc(r['馬名']) + f"<br><span class=mut>{r['拾えた走']}走・{esc(span)}〜</span>"
+        full = str(r['出典']).startswith('JRA全戦績') and '不一致' not in str(r['出典'])
+        sub = f"全{sum(map(int, str(r['通算']).split('-')))}戦・{esc(str(r['期間']).split('〜')[0])}〜" if full else f"<b style='color:var(--warn)'>近走{r['拾えた走']}走のみ</b>"
+        return ('' if pd.isna(n) else f'{int(n)} ') + esc(r['馬名']) + f"<br><span class=mut>{sub}</span>"
 
     def tab(cols, heads=None):
         head = '<tr><th>馬</th>' + ''.join(f'<th>{esc(c)}</th>' for c in (heads or cols)) + '</tr>'
@@ -111,11 +157,15 @@ def main(argv=None):
         return f'<div class="box scroll"><table>{head}{body}</table></div>'
 
     dirt = df['中山・ダート'].ne('0-0-0-0').any()
+    part = df.loc[~df['出典'].eq('JRA全戦績'), '馬名'].tolist()
+    warn = (f"<br><b style='color:var(--warn)'>{esc('、'.join(part))} は JRA に全戦績がないため、取得済みの近走だけで数えています（全戦績ではありません）。</b>") if part else ''
+    df['期間'] = df['期間'].astype(str).str.replace(r'/\d\d(?=〜|$)', '', regex=True)
     page = f"""<!doctype html><html lang=ja><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>{esc(a.title)} 中山・距離別成績</title><style>{STYLE}</style></head><body>
 <h1>{esc(a.title)}　中山・距離別成績</h1><p class=mut>{esc(a.note)}</p>
-<div class="box warn"><b>全戦績ではありません</b>。netkeiba の馬ページが取れないため、これまでに取った出走表の馬柱（各回の近5走）をつなげた範囲だけで数えています。
-馬ごとに「拾えた走」と期間を見てください。抜けている走があるかもしれません。表記は 1着-2着-3着-着外（取消・除外は数えず、中止は着外）。</div>
+<div class=box>出典：JRA 公式「競走馬情報」の全戦績（海外・地方の出走を含む）。馬ごとに、行から数えた成績が JRA の通算成績と一致することを確かめています。
+表記は 1着-2着-3着-着外（取消・除外は数えず、競走中止は着外）。{warn}</div>
+<h2>通算</h2>{tab(['通算'], ['通算（1着-2着-3着-着外）'])}
 <h2>中山</h2>{tab(['中山・芝', '中山芝2500m'] + (['中山・ダート'] if dirt else []), ['中山 芝', '中山 芝2500m'] + (['中山 ダート'] if dirt else []))}
 <h2>芝2000〜2200m</h2>{tab(['芝2000〜2200m 全場', '芝2000〜2200m 中山以外'], ['全場', '中山以外'])}
 <h2>芝2300〜2600m（有馬記念の距離の前後）</h2>{tab(['芝2300〜2600m 全場', '芝2300〜2600m 中山以外'], ['全場', '中山以外'])}
