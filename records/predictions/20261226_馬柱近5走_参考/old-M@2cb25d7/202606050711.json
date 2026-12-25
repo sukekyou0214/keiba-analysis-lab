@@ -1,0 +1,14 @@
+{
+ "種別": "予想",
+ "レースID": "202606050711",
+ "作成日時": "2026-12-25T20:58:49+09:00",
+ "対象日時": "2026-12-26T15:45:00+09:00",
+ "取得元": "https://race.netkeiba.com/race/shutuba.html?race_id=202606050711",
+ "コード版": "2cb25d7f911b49feb2e96e336c2598f7dd56ea6f",
+ "データ版": "data-v1",
+ "特徴量版": "frozen",
+ "モデル版": "old-M@2cb25d7",
+ "入力ハッシュ": "5a1fa4e36f67e8670c9e653c0cc8d0bab81ffed819b6140bd9633dceb700ccb3",
+ "予想sha256": "235ea84875b18348640f4120771d8cd8be9ecbeac9aefcbe5d887baa582ca9f7",
+ "出走構成": "5a1fa4e36f67e8670c9e653c0cc8d0bab81ffed819b6140bd9633dceb700ccb3"
+}
