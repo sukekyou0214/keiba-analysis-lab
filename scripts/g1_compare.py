@@ -142,9 +142,9 @@ def build(ranks, entries_csv, horses, info_path=None, venue=None, surface=None, 
         j = (jra or {}).get(e['馬名'])
         if j:
             full = j[0].loc[j[0]['日付'].lt(race_date)].sort_values('日付', ascending=False)
-            runs = full.assign(開催=full['開催'])
+            runs = full.loc[~full['着順表記'].astype(str).isin(['取消', '除外'])]  # 出走していない走は数えない
             fin = runs['着順']
-            src = f"全{len(runs)}走（JRA）"
+            src = f"全{len(runs)}戦（JRA）"
             extra = {'戦績': src, '通算': f"{int((fin == 1).sum())}-{int((fin == 2).sum())}-{int((fin == 3).sum())}-{int((fin > 3).sum() + runs['着順表記'].astype(str).str.contains('中').sum())}",
                      '上がり3位内': f"{int((runs['上がり順位'] <= 3).sum())}/{int(runs['上がり順位'].notna().sum())}"}
         else:
@@ -216,7 +216,7 @@ def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
 <h2>3. 前走と条件</h2>{t3}
 <div class=box><b>表の見方</b><ul>
 <li>{esc(legend)}</li>
-<li>{'戦績：「全N走（JRA）」は JRA 公式の全戦績、「近5走のみ」は JRA にページがない馬（外国馬など）。通算は 1着-2着-3着-着外（取消・除外は数えない）。' if full else ''}</li>
+<li>{'戦績：「全N戦（JRA）」は JRA 公式の全戦績、「近5走のみ」は JRA にページがない馬（外国馬など）。通算は 1着-2着-3着-着外（取消・除外は数えない）。' if full else ''}</li>
 <li>G1最高：{'全戦績' if full else '近5走'}の G1（交流 JpnI を含む）の最高着順（戦数）。重賞3着内：G1〜G3 の3着内/出走。</li>
 <li>{meta['distance']}±200m：同じ{surf}で距離±200m の最高着順（戦数）。{esc(meta['venue'])}：同じ競馬場・{surf}の3着内/出走。</li>
 <li>着差中央値：{'全戦績' if full else '近5走'}の勝ち馬との差（秒）の中央値。マイナスは勝ったときの2着との差。</li>

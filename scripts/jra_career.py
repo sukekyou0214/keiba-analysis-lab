@@ -54,14 +54,22 @@ def read_horse(path):
             '人気': pd.to_numeric(td[6].get_text(strip=True), errors='coerce'), '着順表記': td[7].get_text(strip=True),
             '騎手': td[8].get_text(' ', strip=True), '斤量': td[9].get_text(strip=True), '馬体重': td[10].get_text(strip=True),
             'タイム': td[11].get_text(strip=True), '結果URL': a.get('href') if a and 'accessS' in (a.get('href') or '') else '',
+            '勝ち馬(2着馬)': td[13].get_text(strip=True) if len(td) > 13 else '',
         })
     df = pd.DataFrame(rows)
     df['着順'] = pd.to_numeric(df['着順表記'], errors='coerce')
+    df['レースID'] = df['結果URL'].map(race_id)
     df['面'] = df['距離表記'].str.extract(r'^(芝|ダ)', expand=False)
     df['距離'] = pd.to_numeric(df['距離表記'].str.extract(r'(\d{3,4})', expand=False), errors='coerce')
     tot = [t for t in tabs if head(t).startswith('1着 2着')]
     total = [int(c.get_text(strip=True) or 0) for c in tot[0].select('tr')[1].select('td,th')[:5]] if tot else None
     return horse_name(s), df, total
+
+
+def race_id(url):
+    """JRA の結果 URL（CNAME=pw01sde10 + 場2 + 年4 + 回2 + 日2 + R2 + 日付8）→ 年+場+回+日+R の12桁（netkeiba のレースIDと同じ並び）。"""
+    m = re.search(r'pw01sde\d{2}(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})\d{8}', str(url or ''))
+    return f'{m[2]}{m[1]}{m[3]}{m[4]}{m[5]}' if m else ''
 
 
 def read_result(path):
@@ -101,14 +109,14 @@ def career(horse_html, results_by_url=None):
     extra = []
     for r in runs.to_dict('records'):
         p = (results_by_url or {}).get(r['結果URL'])
-        e = {'馬番': None, '通過': '', '推定上り': None, '着差': None, '上がり順位': None, '結果あり': False}
+        e = {'馬番': None, '通過': '', '推定上り': None, '着差': None, '上がり順位': None, '結果あり': False, 'ハロンタイム': '', 'レース上り': ''}
         if p and Path(p).exists():
-            df, _ = read_result(p)
+            df, info = read_result(p)
             me = df.loc[df['馬名'].eq(name)]
             if len(me):
                 m = me.iloc[0]
                 e = {'馬番': m['馬番'], '通過': m['通過'], '推定上り': m['推定上り'], '着差': m['着差秒'],
-                     '上がり順位': m['上がり順位'], '結果あり': True}
+                     '上がり順位': m['上がり順位'], '結果あり': True, 'ハロンタイム': info.get('ハロンタイム', ''), 'レース上り': info.get('上り', '')}
         extra.append(e)
     runs = pd.concat([runs.reset_index(drop=True), pd.DataFrame(extra)], axis=1)
     first = runs['通過'].fillna('').str.extract(r'^(\d+)', expand=False)
