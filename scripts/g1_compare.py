@@ -107,7 +107,23 @@ def csv_ranks(specs):
     return ranks
 
 
-def build(ranks, entries_csv, horses, info_path=None, venue=None, surface=None):
+def jra_runs(horse_log, result_log=None):
+    """JRA 公式の全戦績（scripts/jra_career.py）を馬名 → runs（runs_of と同じ列）にする。log は取得時の JSON。"""
+    import jra_career
+    base = Path(horse_log).parent.parent
+    res = {}
+    if result_log and Path(result_log).exists():
+        rb = Path(result_log).parent.parent
+        res = {k: str(rb / v['file']) for k, v in json.loads(Path(result_log).read_text(encoding='utf-8')).items() if v.get('status') == '200'}
+    out = {}
+    for h in json.loads(Path(horse_log).read_text(encoding='utf-8')):
+        name, runs, total = jra_career.career(base / h['file'], res)
+        if name and not runs.empty:
+            out[name] = (runs, total)
+    return out
+
+
+def build(ranks, entries_csv, horses, info_path=None, venue=None, surface=None, jra=None):
     info_path = Path(info_path) if info_path else Path(entries_csv).with_suffix('.json')
     info = json.loads(info_path.read_text(encoding='utf-8')) if info_path.exists() else {}
     cond = str(info.get('条件欄2', '')).split()
@@ -123,8 +139,18 @@ def build(ranks, entries_csv, horses, info_path=None, venue=None, surface=None):
     for e in ent.to_dict('records'):
         rk = {k: ranks[k].get(e['馬名']) for k in labels}
         f = Path(horses) / f"horse_{e['馬ID']}.csv"
-        runs = runs_of(f, before=race_date) if f.exists() else pd.DataFrame(columns=['日付'])
-        rows.append({'馬番': e.get('馬番'), '馬名': e['馬名'], '性齢': e.get('性齢', ''), '斤量': e.get('斤量', ''),
+        j = (jra or {}).get(e['馬名'])
+        if j:
+            full = j[0].loc[j[0]['日付'].lt(race_date)].sort_values('日付', ascending=False)
+            runs = full.assign(開催=full['開催'])
+            fin = runs['着順']
+            src = f"全{len(runs)}走（JRA）"
+            extra = {'戦績': src, '通算': f"{int((fin == 1).sum())}-{int((fin == 2).sum())}-{int((fin == 3).sum())}-{int((fin > 3).sum() + runs['着順表記'].astype(str).str.contains('中').sum())}",
+                     '上がり3位内': f"{int((runs['上がり順位'] <= 3).sum())}/{int(runs['上がり順位'].notna().sum())}"}
+        else:
+            runs = runs_of(f, before=race_date) if f.exists() else pd.DataFrame(columns=['日付'])
+            extra = {'戦績': '近5走のみ', '通算': '—', '上がり3位内': '—'}
+        rows.append({**extra, '馬番': e.get('馬番'), '馬名': e['馬名'], '性齢': e.get('性齢', ''), '斤量': e.get('斤量', ''),
                      '騎手': e.get('騎手', ''), **{f'{k}順位': v for k, v in rk.items()},
                      '比較に載せる': any(pd.notna(v) and v <= TOP for v in rk.values()),
                      **features(runs, venue, surface, distance, race_date)})
@@ -154,11 +180,16 @@ def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
         rows = ''.join('<tr>' + name(r) + ''.join(f'<td>{esc(x)}</td>' for x in cells(r)) + '</tr>' for r in recs)
         return f'<div class="box scroll"><table><tr><th>馬</th>{"".join(f"<th>{esc(h)}</th>" for h in head)}</tr>{rows}</table></div>'
 
-    t1 = table([*labels, 'G1最高', '重賞3着内'],
-               lambda r: [*(rank_txt(r[f'{k}順位']) for k in labels), r['G1最高'], r['重賞3着内']])
-    t2 = table([f"{meta['distance']}±200m", meta['venue'], '着差中央値', '位置取り'],
-               lambda r: [r['距離'], r['コース'], r['着差中央値'], r['位置取り']])
-    rows3 = ''.join('<tr>' + name(r) + f"<td class=\"l\">{esc(r['性齢'])}・{esc(r['斤量'])}・{esc(r['騎手'])}</td><td class=\"l\">{esc(r['前走'])}</td></tr>"
+    full = df['戦績'].astype(str).str.contains('JRA').any()
+    t1 = table([*labels, '通算', 'G1最高', '重賞3着内'],
+               lambda r: [*(rank_txt(r[f'{k}順位']) for k in labels), r['通算'], r['G1最高'], r['重賞3着内']])
+    if full:
+        t2 = (table([f"{meta['distance']}±200m", meta['venue']], lambda r: [r['距離'], r['コース']])
+              + table(['着差中央値', '位置取り', '上がり3位内'], lambda r: [r['着差中央値'], r['位置取り'], r['上がり3位内']]))
+    else:
+        t2 = table([f"{meta['distance']}±200m", meta['venue'], '着差中央値', '位置取り'],
+                   lambda r: [r['距離'], r['コース'], r['着差中央値'], r['位置取り']])
+    rows3 = ''.join('<tr>' + name(r) + f"<td class=\"l\">{esc(r['性齢'])}・{esc(r['斤量'])}・{esc(r['騎手'])}<br><span class=mut>{esc(r['戦績'])}</span></td><td class=\"l\">{esc(r['前走'])}</td></tr>"
                     for r in recs)
     t3 = f'<div class="box scroll"><table><tr><th>馬</th><th>性齢・斤量・騎手</th><th>前走</th></tr>{rows3}</table></div>'
     others = '、'.join(esc(n) for n in rest['馬名'])
@@ -175,20 +206,21 @@ def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
     return f"""<!doctype html><html lang=ja><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>{esc(title)} 比較表</title><style>{STYLE}</style></head><body>
 <h1>{esc(title)}　比較表</h1>
-<p class=mut>{esc(meta['date'])} {esc(meta['venue'])} {esc(meta['surface'])}{meta['distance']}m ・ 出走予定 {len(df)}頭 ・ 戦績は馬柱の近5走（db.netkeiba が 403 のため）</p>
+<p class=mut>{esc(meta['date'])} {esc(meta['venue'])} {esc(meta['surface'])}{meta['distance']}m ・ 出走予定 {len(df)}頭 ・ {'表の項目は JRA 公式の全戦績（競走馬情報・レース結果）から数えた' if full else '戦績は馬柱の近5走（db.netkeiba が 403 のため）'}</p>
 {caution}
 <div class="box key"><b>この表の決まり</b><ul>
 <li>載せた馬：{esc(who)} のどれかで上位{TOP}位以内の {len(top)}頭（規則で決めた。並びは {esc(labels[0])} の順位順）。</li>
-<li>項目は近5走から数えた事実だけ。点数にしておらず、順位も変えていない。どの項目も検証していないので、当たる根拠ではない。</li></ul></div>
+<li>項目は{'全戦績' if full else '近5走'}から数えた事実だけ（ラボの順位そのものは近5走で計算したまま）。点数にしておらず、順位も変えていない。どの項目も検証していないので、当たる根拠ではない。</li></ul></div>
 <h2>1. ラボの順位と格</h2>{t1}
 <h2>2. 距離・コース・内容</h2>{t2}
 <h2>3. 前走と条件</h2>{t3}
 <div class=box><b>表の見方</b><ul>
 <li>{esc(legend)}</li>
-<li>G1最高：近5走の G1（交流 JpnI を含む）の最高着順（戦数）。重賞3着内：G1〜G3 の3着内/出走。</li>
+<li>{'戦績：「全N走（JRA）」は JRA 公式の全戦績、「近5走のみ」は JRA にページがない馬（外国馬など）。通算は 1着-2着-3着-着外（取消・除外は数えない）。' if full else ''}</li>
+<li>G1最高：{'全戦績' if full else '近5走'}の G1（交流 JpnI を含む）の最高着順（戦数）。重賞3着内：G1〜G3 の3着内/出走。</li>
 <li>{meta['distance']}±200m：同じ{surf}で距離±200m の最高着順（戦数）。{esc(meta['venue'])}：同じ競馬場・{surf}の3着内/出走。</li>
-<li>着差中央値：近5走の勝ち馬との差（秒）の中央値。マイナスは勝ったときの2着との差。</li>
-<li>位置取り：最初の通過順÷頭数の平均。0.33以下＝前、0.66超＝後。</li></ul></div>
+<li>着差中央値：{'全戦績' if full else '近5走'}の勝ち馬との差（秒）の中央値。マイナスは勝ったときの2着との差。</li>
+<li>位置取り：最初の通過順÷頭数の平均。0.33以下＝前、0.66超＝後。{'上がり3位内：推定上りの順位（JRA の結果ページから算出した値）が3位以内だった走/上りがある走。' if full else ''}</li></ul></div>
 {past}
 <div class=box><b>表に載せなかった馬</b>（どの順位でも{TOP}位より下）：{others or 'なし'}</div>
 </body></html>"""
@@ -210,11 +242,14 @@ def main(argv=None):
     ap.add_argument('--note', default='')
     ap.add_argument('--past-items', help='過去10年の項目の割合（docs/accuracy/29-比較表の過去10年/<レース>_項目.csv）')
     ap.add_argument('--csv')
+    ap.add_argument('--jra-horses', help='JRA 競走馬情報ページの取得ログ（JSON: 馬名・file）。あれば全戦績で数える')
+    ap.add_argument('--jra-results', help='JRA レース結果ページの取得ログ（JSON: 結果URL → file）。通過・着差・上がり用')
     a = ap.parse_args(argv)
     ranks = {**turf_ranks(a.records, a.race_id, a.sim), **csv_ranks(a.rank)}
     if not ranks:
         raise SystemExit('順位がない（--records/--sim か --rank が要る）')
-    df, meta = build(ranks, a.entries, a.horses, a.info, a.venue, a.surface)
+    jra = jra_runs(a.jra_horses, a.jra_results) if a.jra_horses else None
+    df, meta = build(ranks, a.entries, a.horses, a.info, a.venue, a.surface, jra)
     Path(a.out).write_text(page(df, meta, a.title, a.note, a.legend, a.past_items), encoding='utf-8')
     if a.csv:
         df.to_csv(a.csv, index=False, encoding='utf-8-sig')
