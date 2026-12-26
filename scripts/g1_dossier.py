@@ -256,7 +256,7 @@ def build(entries_csv, past_html, horses_dir, results_dir, order_csv, jra=None, 
                              '結果ページの取得日時': (info or {}).get('取得日時', ''),
                              '出典': 'netkeiba馬柱',
                              '照合': '照合不可' if info is None else ('一致' if all(s.startswith('一致') for s, _, _ in v.values()) else '不一致あり')})
-        horses.append({'馬名': name, '馬ID': hid, '性齢': e.get('性齢'), '斤量': e.get('斤量'), '騎手（想定）': e.get('騎手'),
+        horses.append({'馬名': name, '馬ID': hid, '馬番': '' if pd.isna(e.get('馬番')) else str(e.get('馬番')), '性齢': e.get('性齢'), '斤量': e.get('斤量'), '騎手（想定）': e.get('騎手'),
                        **blood.get(hid, {'父': NA, '母': NA, '母父': NA, '厩舎': NA}),
                        '調教師（JRA）': o.get('調教師', ''), '決定順': o.get('決定順', ''), '区分': o.get('区分', ''),
                        '優先出走権': o.get('優先出走権', ''), '近走の数': len(runs),
@@ -492,7 +492,7 @@ def horse_section(h, runs, tend, common_keys, opponents, memo=True):
     ns = len(started(runs))
     lab = (f'全{ns}戦' if full else f'近{ns}戦') + (f'（ほかに取消・除外{len(runs) - ns}）' if len(runs) > ns else '')
     cells = summary_cells(runs)
-    head = f"""<h2 id="h_{hid}">{esc(h['馬名'])}</h2>
+    head = f"""<h2 id="h_{hid}">{esc(h.get('馬番') or '')}{' ' if h.get('馬番') else ''}{esc(h['馬名'])}</h2>
 <div class=box><div class=scroll><table>
 <tr><th>性齢</th><td class=l>{esc(h['性齢'])}</td><th>斤量</th><td class=l>{esc(h['斤量'])}</td></tr>
 <tr><th>父</th><td class=l>{esc(h['父'])}</td><th>母</th><td class=l>{esc(h['母'])}</td></tr>
@@ -577,7 +577,10 @@ def main(argv=None):
     M = matrix(C, names)
     ids = dict(zip(H['馬名'], H['馬ID']))
     M['相手ID'] = M['相手'].map(ids)
-    H = H.sort_values(['暫定', '決定順'], key=lambda s: s.map({'暫定16頭': 0, '確定16頭': 0, '控え': 1}) if s.name == '暫定' else
+    if a.final and H['馬番'].astype(str).str.fullmatch(r'\d+').all():
+        H = H.assign(_b=pd.to_numeric(H['馬番'])).sort_values('_b').drop(columns='_b')
+    else:
+        H = H.sort_values(['暫定', '決定順'], key=lambda s: s.map({'暫定16頭': 0, '確定16頭': 0, '控え': 1}) if s.name == '暫定' else
                       pd.to_numeric(s.str.replace('外', '10.5'), errors='coerce'))
     # 総合比較（近走の中だけ）
     comp = []
@@ -609,7 +612,7 @@ def main(argv=None):
     P.to_csv(out / '総合比較.csv', index=False, encoding='utf-8-sig')
     H.to_csv(out / '対象馬.csv', index=False, encoding='utf-8-sig')
     # 統合HTML
-    toc = ''.join(f"<a href=\"#h_{h['馬ID']}\">{esc(h['馬名'])}<small>{esc(h['決定順'])}・{esc(h['区分'])}{'・境界' if h['境界'] else ''}</small></a>"
+    toc = ''.join(f"<a href=\"#h_{h['馬ID']}\">{esc(h.get('馬番') or '')} {esc(h['馬名'])}<small>{esc(h['決定順'])}・{esc(h['区分'])}{'・境界' if h['境界'] else ''}</small></a>"
                   for h in H.to_dict('records') if h['暫定'] in ('暫定16頭', '確定16頭'))
     toc2 = ''.join(f"<a href=\"#h_{h['馬ID']}\">{esc(h['馬名'])}<small>{esc(h['決定順'])}・{esc(h['区分'])}{'・境界' if h['境界'] else ''}</small></a>"
                    for h in H.to_dict('records') if h['暫定'] == '控え')
@@ -619,7 +622,8 @@ def main(argv=None):
         opp = M.loc[M['馬'].eq(h['馬名'])].sort_values('対戦', ascending=False) if len(M) else M
         sec = horse_section(h, runs, tendencies(runs), common_keys, opp)
         sections.append(sec + '<p class=noprint><a href="#top">↑目次へ</a></p>')
-        (out / '馬別' / f"{h['決定順'].zfill(2) if str(h['決定順']).isdigit() else '外'}_{h['馬名']}.html").write_text(
+        fn = f"{str(h['馬番']).zfill(2)}" if a.final and str(h.get('馬番') or '').isdigit() else (h['決定順'].zfill(2) if str(h['決定順']).isdigit() else '外')
+        (out / '馬別' / f"{fn}_{h['馬名']}.html").write_text(
             page(f"{h['馬名']}（{a.title} 研究資料）", f'<p class=mut>{esc(a.title)} 映像研究資料・{esc(a.note)}</p>' + horse_section(h, runs, tendencies(runs), common_keys, opp, memo=False), js=False),
             encoding='utf-8')
     common_html = []
