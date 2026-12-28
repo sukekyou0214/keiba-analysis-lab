@@ -49,6 +49,24 @@ def jpn_class(name):
     return None
 
 
+SOUTH_AMERICA = ('チリ', 'ペルー')  # jc_simulation.py と同じ：南米の G1 は G3 として読む
+
+
+def nonjra_class(name, venue=''):
+    """JRA 以外のレースの格。ダート版でだけ使う。分からなければ None。
+    交流重賞（JpnI〜III）に加え、海外・地方の国際格付け（馬柱のレース名の末尾「GI」「GII」「GIII」）も読む
+    （2026-12-28 追記：海外G1 が格なしになっていた）。地方の「重賞」だけの表記は格が分からないので読まない。"""
+    import re
+    g = jpn_class(name)
+    if g:
+        return g
+    text = str(name or '')
+    for label, pattern in (('G3', r'G(?:III|3)\s*$'), ('G2', r'G(?:II|2)\s*$'), ('G1', r'G(?:I|1)\s*$')):
+        if re.search(r'(?:^|\s)' + pattern, text):
+            return 'G3' if label == 'G1' and str(venue or '') in SOUTH_AMERICA else label
+    return None
+
+
 def horse_rows(history, cutoff, info, params):
     """1頭の特徴量（原データの分子・分母つき）。history は正規化済み・その馬の行。"""
     h = before(history, cutoff)
@@ -81,7 +99,11 @@ def horse_rows(history, cutoff, info, params):
         margin = comp['着差'].clip(lower=0, upper=3).to_numpy(float)
         ok = ~np.isnan(margin)
         out['着差'] = float(-np.average(margin[ok], weights=w[ok])) if ok.any() else np.nan
-    levels = win['クラス'].where(win['クラス'].ne('不明'), win['レース名'].map(jpn_class) if params.surface == 'ダ' else win['クラス'])
+    if params.surface == 'ダ':
+        other = pd.Series([nonjra_class(n, v) for n, v in zip(win['レース名'], win.get('競馬場', pd.Series('', index=win.index)))], index=win.index, dtype=object)
+        levels = win['クラス'].where(win['クラス'].ne('不明'), other)
+    else:
+        levels = win['クラス']
     levels = levels.map(LEVELS).dropna()
     if len(levels):
         out['クラス水準'] = float(levels.mean())
