@@ -83,6 +83,11 @@ def main(argv=None):
         p = params()
         if list(saved['係数']) != list(p.features):
             raise SystemExit(f"係数の項目が今の dirt-v1 と違う：{list(saved['係数'])} / {list(p.features)}")
+        if not saved.get('priors', {}).get('mean'):
+            # 係数は学習期間の中央値・平均・標準偏差で標準化した値に対して学習している。
+            # それが保存されていない係数を使うと、項目の大きさがそろわず欠損も0で埋まり、順位が別物になる（2026-12-28 に判明）。
+            raise SystemExit('保存した係数に標準化の値（priors）がないため使えません。収集データ（--backtest）で学習し直してください。')
+        p.priors = saved['priors']
         beta, n = np.array([saved['係数'][f] for f in p.features], dtype=float), saved['学習レース']
     else:
         p, beta, n = fit_dirt(a.backtest)
@@ -90,7 +95,7 @@ def main(argv=None):
     table.to_csv(out / 'dirt_v1_順位.csv', index=False, encoding='utf-8-sig')
     from keiba_registry import code_version
     log = {'方式': 'dirt-v1（参考：JRAダートで検証済み、近走人気だけとの差ははっきりしない、当日の人気には届かない）',
-           '学習レース': n, '係数の出どころ': f'保存した係数 {a.coef}' if a.coef else '収集データで学習', '係数': dict(zip(p.features, map(float, beta))), 'レース': int(table['レースID'].nunique()) if len(table) else 0,
+           '学習レース': n, '係数の出どころ': f'保存した係数 {a.coef}' if a.coef else '収集データで学習', '係数': dict(zip(p.features, map(float, beta))), 'priors': p.priors, 'レース': int(table['レースID'].nunique()) if len(table) else 0,
            '順位を出さなかったレース': skipped, 'コード版': code_version()}
     (out / 'run_log_dirt.json').write_text(json.dumps(log, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     print(json.dumps({k: v for k, v in log.items() if k != '係数'}, ensure_ascii=False, indent=1, default=str))

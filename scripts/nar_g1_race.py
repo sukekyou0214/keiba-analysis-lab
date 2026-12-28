@@ -52,6 +52,10 @@ def coefficients(path):
     p = params()
     if list(saved['係数']) != list(p.features):
         raise SystemExit(f"係数の項目が今の dirt-v1 と違う：{list(saved['係数'])} / {list(p.features)}")
+    if not saved.get('priors', {}).get('mean'):
+        # 標準化の値がない係数は使わない（dirt_weekend.py と同じ。2026-12-28 に判明）。
+        raise SystemExit('保存した係数に標準化の値（priors）がないため dirt-v1 の順位は出せません。')
+    p.priors = saved['priors']
     return p, np.array([saved['係数'][f] for f in p.features], dtype=float), saved['学習レース']
 
 
