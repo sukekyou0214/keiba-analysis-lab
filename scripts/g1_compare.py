@@ -168,6 +168,12 @@ def rank_txt(v):
 TURF_LEGEND = '共通・v5・sim：ラボの順位（主予測は全馬共通。v5 は影、sim は模擬レース sim-jc の平均順位の順）。'
 
 
+def cond(r):
+    """性齢・斤量・騎手のうち値のあるものだけを並べる（地方の出走表は性齢・斤量が空のことがある）。"""
+    v = [str(r.get(k, '')) for k in ('性齢', '斤量', '騎手')]
+    return '・'.join(x for x in v if x and x.lower() != 'nan')
+
+
 def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
     top, rest = df.loc[df['比較に載せる']], df.loc[~df['比較に載せる']]
     labels = meta['labels']
@@ -181,15 +187,16 @@ def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
         return f'<div class="box scroll"><table><tr><th>馬</th>{"".join(f"<th>{esc(h)}</th>" for h in head)}</tr>{rows}</table></div>'
 
     full = df['戦績'].astype(str).str.contains('JRA').any()
-    t1 = table([*labels, '通算', 'G1最高', '重賞3着内'],
-               lambda r: [*(rank_txt(r[f'{k}順位']) for k in labels), r['通算'], r['G1最高'], r['重賞3着内']])
+    tot = ['通算'] if full else []  # 近5走だけでは通算を数えられないので列を出さない
+    t1 = table([*labels, *tot, 'G1最高', '重賞3着内'],
+               lambda r: [*(rank_txt(r[f'{k}順位']) for k in labels), *(r[k] for k in tot), r['G1最高'], r['重賞3着内']])
     if full:
         t2 = (table([f"{meta['distance']}±200m", meta['venue']], lambda r: [r['距離'], r['コース']])
               + table(['着差中央値', '位置取り', '上がり3位内'], lambda r: [r['着差中央値'], r['位置取り'], r['上がり3位内']]))
     else:
         t2 = table([f"{meta['distance']}±200m", meta['venue'], '着差中央値', '位置取り'],
                    lambda r: [r['距離'], r['コース'], r['着差中央値'], r['位置取り']])
-    rows3 = ''.join('<tr>' + name(r) + f"<td class=\"l\">{esc(r['性齢'])}・{esc(r['斤量'])}・{esc(r['騎手'])}<br><span class=mut>{esc(r['戦績'])}</span></td><td class=\"l\">{esc(r['前走'])}</td></tr>"
+    rows3 = ''.join('<tr>' + name(r) + f"<td class=\"l\">{esc(cond(r))}<br><span class=mut>{esc(r['戦績'])}</span></td><td class=\"l\">{esc(r['前走'])}</td></tr>"
                     for r in recs)
     t3 = f'<div class="box scroll"><table><tr><th>馬</th><th>性齢・斤量・騎手</th><th>前走</th></tr>{rows3}</table></div>'
     others = '、'.join(esc(n) for n in rest['馬名'])
@@ -216,7 +223,7 @@ def page(df, meta, title, note='', legend=TURF_LEGEND, past_items=None):
 <h2>3. 前走と条件</h2>{t3}
 <div class=box><b>表の見方</b><ul>
 <li>{esc(legend)}</li>
-<li>{'戦績：「全N戦（JRA）」は JRA 公式の全戦績、「近5走のみ」は JRA にページがない馬（外国馬など）。通算は 1着-2着-3着-着外（取消・除外は数えない）。' if full else ''}</li>
+{'<li>戦績：「全N戦（JRA）」は JRA 公式の全戦績、「近5走のみ」は JRA にページがない馬（外国馬など）。通算は 1着-2着-3着-着外（取消・除外は数えない）。</li>' if full else ''}
 <li>G1最高：{'全戦績' if full else '近5走'}の G1（交流 JpnI を含む）の最高着順（戦数）。重賞3着内：G1〜G3 の3着内/出走。</li>
 <li>{meta['distance']}±200m：同じ{surf}で距離±200m の最高着順（戦数）。{esc(meta['venue'])}：同じ競馬場・{surf}の3着内/出走。</li>
 <li>着差中央値：{'全戦績' if full else '近5走'}の勝ち馬との差（秒）の中央値。マイナスは勝ったときの2着との差。</li>
