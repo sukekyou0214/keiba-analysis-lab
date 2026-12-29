@@ -129,6 +129,9 @@ def main(argv=None):
         p = params()
         if list(saved['係数']) != list(p.features):
             raise SystemExit(f"係数の項目が今の dirt-v1 と違う：{list(saved['係数'])} / {list(p.features)}")
+        if not saved.get('priors', {}).get('mean'):
+            raise SystemExit('保存した係数に標準化の値（priors）がないため使えません（docs/accuracy/00 の 2026-12-28 追記）。--backtest で学習してください。')
+        p.priors = saved['priors']
         beta, n = np.array([saved['係数'][f] for f in p.features], dtype=float), saved['学習レース']
     elif a.backtest:
         p, beta, n = fit_dirt(a.backtest)
