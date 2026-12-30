@@ -41,6 +41,7 @@ def read_text(path):
 
 def race_id(stem):
     """ファイル名（場2 年4 回2 日2 R2）→ netkeiba と同じ並びのレースID（年 場 回 日 R）。"""
+    stem = stem[2:] if re.fullmatch(r'\d{22}', stem) else stem  # 「10」+場年回日R+日付（CNAME の並び）
     m = re.fullmatch(r'(\d{2})(\d{4})(\d{2})(\d{2})(\d{2})', stem[:12])
     return m.group(2) + m.group(1) + m.group(3) + m.group(4) + m.group(5) if m else None
 
